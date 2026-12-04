@@ -91,6 +91,7 @@ export default function App() {
         <div id="notice" role="status" aria-live="polite"></div>
         <div id="demoBar" className="hidden panel">
           <span>ПРОЯВЛЕНИЕ</span>
+          <button id="autoScore" aria-pressed="false">Автопартитура</button>
           <button id="prevStage">←</button>
           <span id="demoStep">01 / 08</span>
           <button id="nextStage">→</button>
@@ -129,6 +130,7 @@ export default function App() {
           </p>
           <p>
             Демо использует синтезированные звуки и не меняет твою коллекцию.
+            В «Проявлении» можно включить автопартитуру и вмешиваться в ход сцены стрелками.
             Удаление записи убирает только её часть архитектуры. Записи хранятся
             локально в этом браузере.
           </p>

@@ -38,6 +38,7 @@ export function createScanCloud(meshes, pixelRatio = 1) {
       sweep: { value: -0.02 },
       pixelRatio: { value: pixelRatio },
       opacity: { value: 0 },
+      crystallize: { value: 0 },
       baseY: { value: min.y },
       height: { value: Math.max(max.y - min.y, 0.001) },
     },
@@ -46,29 +47,36 @@ export function createScanCloud(meshes, pixelRatio = 1) {
       uniform float pixelRatio;
       uniform float baseY;
       uniform float height;
+      uniform float crystallize;
       varying float pointVisibility;
       varying float beam;
+      varying float facet;
       void main() {
         float age = sweep - clamp((position.y - baseY) / height, 0.0, 1.0);
         pointVisibility = smoothstep(0.0, 0.018, age);
         float beamDistance = (age - 0.034) / 0.015;
         beam = exp(-beamDistance * beamDistance) * pointVisibility;
-        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        facet = fract(abs(dot(position, vec3(7.31, 13.17, 3.91))));
+        vec3 grid = floor(position / 0.18 + 0.5) * 0.18;
+        float lock = smoothstep(0.0, 0.72, crystallize + facet * 0.25)
+          * smoothstep(0.0, 0.14, crystallize);
+        vec4 mv = modelViewMatrix * vec4(mix(grid, position, lock), 1.0);
         gl_Position = projectionMatrix * mv;
-        float dotSize = clamp(32.0 / max(1.0, -mv.z), 1.85, 3.4);
-        gl_PointSize = (dotSize + beam * 2.45) * pixelRatio;
+        float dotSize = clamp(49.0 / max(1.0, -mv.z), 2.5, 5.0);
+        gl_PointSize = (dotSize + beam * 2.0 + lock * facet * 1.4) * pixelRatio;
       }
     `,
     fragmentShader: `
       uniform float opacity;
       varying float pointVisibility;
       varying float beam;
+      varying float facet;
       void main() {
-        float radius = length(gl_PointCoord - 0.5);
-        float coverage = 1.0 - smoothstep(0.20, 0.5, radius);
-        float alpha = coverage * pointVisibility * opacity * (0.73 + 0.27 * beam);
+        vec2 edge = abs(gl_PointCoord - 0.5);
+        float coverage = 1.0 - smoothstep(0.42, 0.5, max(edge.x, edge.y));
+        float alpha = coverage * pointVisibility * opacity * (0.55 + 0.25 * facet + 0.20 * beam);
         if (alpha < 0.01) discard;
-        vec3 color = mix(vec3(0.88, 0.49, 0.43), vec3(1.0, 0.99, 0.92), 0.32 + beam * 0.68);
+        vec3 color = mix(vec3(0.38, 0.24, 0.58), vec3(0.79, 0.31, 0.66), min(1.0, facet * 0.45 + beam));
         gl_FragColor = vec4(color, alpha);
       }
     `,
@@ -86,6 +94,7 @@ export function paintReveal(part) {
   const dots = (1 - glass) * THREE.MathUtils.smoothstep(progress, 0, 0.065);
   points.material.uniforms.sweep.value = sweep;
   points.material.uniforms.opacity.value = dots;
+  points.material.uniforms.crystallize.value = THREE.MathUtils.smoothstep(progress, SCAN_ONLY, 0.88);
   points.visible = dots > 0 && sweep > 0;
   solid.visible = glass > 0;
   for (const mesh of meshes) mesh.material.opacity = glass;
