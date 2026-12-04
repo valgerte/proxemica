@@ -48,20 +48,29 @@ export function createQuartzMaterial(template, polished = false) {
     `).replace('#include <color_fragment>', `
       #include <color_fragment>
       vec3 mineralPoint = quartzPosition * quartzScale;
-      float cloud = quartzNoise(mineralPoint * 1.2);
-      float pockets = quartzNoise(mineralPoint * 3.8 + vec3(11.0, 3.0, 2.0));
-      float grains = mix(pockets, quartzNoise(mineralPoint * 13.0), 0.28);
+      float mass = quartzNoise(mineralPoint * 0.61);
+      float drift = quartzNoise(mineralPoint * 1.37 + vec3(2.1, 8.3, 5.2));
+      vec3 growth = mineralPoint + vec3(drift, mass, mass - drift) * 0.72;
+      float broadCloud = quartzNoise(growth * 1.2);
+      float cloud = mix(broadCloud, mass, 0.42);
+      float pockets = quartzNoise(growth * 3.8 + vec3(11.0, 3.0, 2.0));
+      float detail = quartzNoise(growth * 11.5 + vec3(3.0, 7.0, 1.0));
+      float grains = 0.51 * cloud + 0.35 * pockets + 0.14 * detail;
       vec3 deposit = mix(quartzRose, quartzPeach, smoothstep(0.20, 0.78, cloud));
       deposit = mix(deposit, quartzLavender, 0.58 * smoothstep(0.57, 0.81, pockets));
-      float fractureA = quartzSeam(dot(mineralPoint, vec3(1.7, 0.8, -0.5)) + cloud * 0.4, 0.020);
-      float fractureB = quartzSeam(dot(mineralPoint, vec3(-0.56, 1.85, 0.44)) + pockets * 0.22, 0.015);
-      float veins = max(fractureA * smoothstep(0.37, 0.67, pockets),
-                        fractureB * smoothstep(0.44, 0.72, cloud));
-      float milk = clamp(0.48 * smoothstep(0.37, 0.75, grains) + 0.74 * veins, 0.0, 0.91);
+      float cleavage = dot(growth, vec3(0.99, 0.48, -0.37)) + drift * 0.64;
+      float branch = dot(growth, vec3(-0.34, 1.18, 0.31)) + mass * 0.48;
+      float fractureA = quartzSeam(cleavage, mix(0.012, 0.046, pockets));
+      float fractureB = quartzSeam(branch, mix(0.007, 0.027, broadCloud));
+      float veins = max(fractureA * smoothstep(0.41, 0.69, pockets),
+                        fractureB * smoothstep(0.51, 0.76, drift));
+      float inclusions = smoothstep(0.43, 0.70, grains);
+      float haze = quartzSeam(cleavage, 0.11) * inclusions * 0.17;
+      float milk = clamp(0.55 * inclusions + 0.58 * veins + haze, 0.0, 0.91);
       diffuseColor.rgb *= mix(deposit, quartzMilk, milk);
     `).replace('#include <roughnessmap_fragment>', `
       #include <roughnessmap_fragment>
-      roughnessFactor = clamp(roughnessFactor + veins * 0.17 + grains * 0.1, 0.0, 1.0);
+      roughnessFactor = clamp(roughnessFactor + inclusions * 0.04, 0.0, 1.0);
     `);
   };
 
