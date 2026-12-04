@@ -18,12 +18,6 @@ header{padding:28px 38px}.brand{font-size:34px}header>.eyebrow{font-size:8px;let
   font-weight: 500;
   letter-spacing: -0.025em;
 }
-.brand-mark {
-  width: 0.88em;
-  height: 0.88em;
-  flex: none;
-  fill: #805968;
-}
 .intro button { font-weight: 500; letter-spacing: -0.025em; }
 #demoBar { max-width: calc(100% - 24px); }
 #autoScore[aria-pressed="true"] { background: #eae2f4; }
@@ -33,4 +27,44 @@ header{padding:28px 38px}.brand{font-size:34px}header>.eyebrow{font-size:8px;let
   nav { gap: 7px; }
   #demoBar { right: 12px; gap: 0; padding-inline: 4px; }
   #demoBar button { padding-inline: 7px; }
+}
+
+header .brand {
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  padding: .18em .65em .24em;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+header > .eyebrow, header nav button {
+  opacity: 1;
+  color: #694c54;
+  font-weight: 400;
+}
+header > .eyebrow {
+  display: block;
+  font-size: 13px;
+  line-height: 1.35;
+  letter-spacing: .035em;
+}
+header nav button {
+  font-size: 15px;
+  letter-spacing: .015em;
+  min-height: 44px;
+}
+.intro { bottom: max(4px, env(safe-area-inset-bottom)); }
+.intro #enter { color: #785b62; font-weight: 400; }
+.intro #enter:hover, .intro #enter:focus-visible { color: var(--ink); }
+@media (max-width: 650px) {
+  header { gap: 6px 12px; flex-wrap: wrap; }
+  header > .eyebrow { border: 0; padding: 0; font-size: 12px; }
+  header nav { gap: 12px; }
+  header nav button { font-size: 14px; }
+}
+@media (max-width: 460px) {
+  header { display: grid; grid-template-columns: 1fr auto; }
+  header .brand { justify-self: start; }
+  header > .eyebrow { grid-row: 2; grid-column: 1 / -1; }
+  header > .eyebrow br { display: none; }
+  header nav { grid-row: 1; grid-column: 2; }
 }

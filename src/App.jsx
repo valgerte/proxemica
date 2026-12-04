@@ -24,9 +24,6 @@ export default function App() {
       <div id="app">
         <header>
           <a className="brand" href={import.meta.env.BASE_URL} onClick={restartAtHome}>
-            <svg className="brand-mark" viewBox="0 0 64 64" aria-hidden="true">
-              <path d="M60.88 32C60.88 39.56 48.61 41.72 45.17 45.17S39.56 60.88 32 60.88 22.28 48.61 18.83 45.17 3.12 39.56 3.12 32 15.39 22.28 18.83 18.83 24.44 3.12 32 3.12 41.72 15.39 45.17 18.83 60.88 24.44 60.88 32Z" />
-            </svg>
             <span>проксемика</span>
           </a>
           <span className="eyebrow">
