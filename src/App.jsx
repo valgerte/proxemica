@@ -36,7 +36,6 @@ export default function App() {
           </span>
           <nav>
             <button id="help">О работе</button>
-            <button id="demo">Проявление</button>
             <button id="mute" aria-label="Выключить звук">
               Звук
             </button>
@@ -51,7 +50,7 @@ export default function App() {
             <span id="count">00</span>
           </div>
           <div id="samples"></div>
-          <p id="empty">Пока тихо.</p>
+          <p id="empty">здесь появятся твои записи.</p>
         </aside>
         <aside id="editor" className="panel hidden">
           <div className="panel-head">
@@ -92,14 +91,6 @@ export default function App() {
           <button id="view">Отдалиться</button>
         </footer>
         <div id="notice" role="status" aria-live="polite"></div>
-        <div id="demoBar" className="hidden panel">
-          <span>ПРОЯВЛЕНИЕ</span>
-          <button id="autoScore" aria-pressed="false">Автопартитура</button>
-          <button id="prevStage">←</button>
-          <span id="demoStep">01 / 08</span>
-          <button id="nextStage">→</button>
-          <button id="exitDemo">Вернуться</button>
-        </div>
         <dialog id="captureDialog">
           <h2>След</h2>
           <input
@@ -122,21 +113,9 @@ export default function App() {
           </button>
           <span className="eyebrow">ПРОКСЕМИКА</span>
           <h2>Проксемика</h2>
-          <p>
-            Запиши короткий звук или импортируй аудиофайл. Сохранённые звуки
-            постепенно проявляют стены, своды, пол и колонны.
-          </p>
-          <p>
-            Нажми на часть пространства или запись слева, чтобы настроить её
-            звучание. Запускай несколько слоёв вместе — из них складывается
-            композиция дня.
-          </p>
-          <p>
-            Демо использует синтезированные звуки и не меняет твою коллекцию.
-            В «Проявлении» можно включить автопартитуру и вмешиваться в ход сцены стрелками.
-            Удаление записи убирает только её часть архитектуры. Записи хранятся
-            локально в этом браузере.
-          </p>
+          <p>коснись тишины и прислушайся. вместе с музыкой проявятся стены, своды, пол и колонны.</p>
+          <p>можно добавить свой голос или принести аудиофайл. в следах нажми на треугольник, чтобы услышать запись вместе с пространством.</p>
+          <p>выбери запись или связанную с ней часть замка, чтобы изменить звучание. твои записи хранятся в этом браузере.</p>
           <a
             href={import.meta.env.BASE_URL + "references/storyboard.png"}
             target="_blank"

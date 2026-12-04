@@ -24,4 +24,3 @@ export class SoundEngine{
  delete(id){const v=this.voices.get(id);if(v){Object.values(v).forEach(n=>n?.dispose?.());this.voices.delete(id)}}
  mute(){this.muted=!this.muted;this.master.mute=this.muted;return this.muted}
 }
-export function demoBlob(index){const sr=22050,n=sr*4,buf=new ArrayBuffer(44+n*2),v=new DataView(buf);const str=(p,s)=>[...s].forEach((c,i)=>v.setUint8(p+i,c.charCodeAt(0)));str(0,'RIFF');v.setUint32(4,36+n*2,true);str(8,'WAVE');str(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,sr,true);v.setUint32(28,sr*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);str(36,'data');v.setUint32(40,n*2,true);const f=[130.81,164.81,196,261.63,329.63,392,523.25,659.25,783.99][index%9];for(let i=0;i<n;i++){const t=i/sr,e=Math.sin(Math.PI*i/n)**2;const x=(Math.sin(2*Math.PI*f*t)+.25*Math.sin(2*Math.PI*f*2.003*t))*.15*e;v.setInt16(44+2*i,x*32767,true)}return new Blob([buf],{type:'audio/wav'})}

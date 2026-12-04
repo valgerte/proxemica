@@ -76,7 +76,9 @@ export function createScanCloud(meshes, pixelRatio = 1) {
         float coverage = 1.0 - smoothstep(0.42, 0.5, max(edge.x, edge.y));
         float alpha = coverage * pointVisibility * opacity * (0.55 + 0.25 * facet + 0.20 * beam);
         if (alpha < 0.01) discard;
-        vec3 color = mix(vec3(0.38, 0.24, 0.58), vec3(0.79, 0.31, 0.66), min(1.0, facet * 0.45 + beam));
+        vec3 color = mix(vec3(.69,.43,.45), vec3(.76,.68,.80), smoothstep(.18,.75,facet));
+        color = mix(color, vec3(.94,.76,.66), beam * .85);
+        color = mix(color, vec3(.99,.92,.86), beam * smoothstep(.73,.98,facet));
         gl_FragColor = vec4(color, alpha);
       }
     `,

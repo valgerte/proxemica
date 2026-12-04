@@ -8,10 +8,10 @@ const ids=w.parts.map(p=>p.solid.uuid);
 w.setParts([0,2]);
 assert.ok(w.parts.every(part => part.target === 0), "Restored samples must stay hidden before entry");
 w.enter();
-w.setParts([0,2]);assert.equal(w.parts[0].target,1);assert.equal(w.parts[1].target,0);w.demo(3);assert.equal(w.parts[2].target,0,'Ceiling must be absent in frame 03');assert.equal(w.parts[3].target,0,'Floor must be absent in frame 03');w.demo(4);assert.equal(w.parts[2].target,.42,'Ceiling must be points in frame 04');w.demo(6);assert.equal(w.parts[4].target,1);assert.deepEqual(w.parts.map(p=>p.solid.uuid),ids,'Transitions preserve geometry');w.setParts([0]);assert.equal(w.parts[2].target,0);assert.equal(w.parts[0].target,1);console.log('PASS: 9 independent groups, finite geometry, stages 03/04/06, stable identity and isolated removal');
+w.setParts([0,2]);assert.equal(w.parts[0].target,1);assert.equal(w.parts[1].target,0);w.setStage(3);assert.equal(w.parts[2].target,0,'Ceiling must be absent in frame 03');assert.equal(w.parts[3].target,0,'Floor must be absent in frame 03');w.setStage(4);assert.equal(w.parts[2].target,.42,'Ceiling must be points in frame 04');w.setStage(6);assert.equal(w.parts[4].target,1);assert.deepEqual(w.parts.map(p=>p.solid.uuid),ids,'Transitions preserve geometry');w.setParts([0]);assert.equal(w.parts[2].target,0);assert.equal(w.parts[0].target,1);console.log('PASS: 9 independent groups, finite geometry, stages 03/04/06, stable identity and isolated removal');
 
 
-w.demo(2);
+w.setStage(2);
 assert.deepEqual(w.parts.slice(0, 2).map(part => part.target), [SCAN_ONLY, SCAN_ONLY]);
 const wall = w.parts[0];
 let priorSweep = -1;
