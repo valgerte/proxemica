@@ -1,5 +1,14 @@
 import React from "react";
 
+function restartAtHome(event) {
+  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  const home = event.currentTarget.href;
+  if (home !== window.location.href) return;
+
+  event.preventDefault();
+  window.location.reload();
+}
+
 export default function App() {
   return (
     <>
@@ -14,7 +23,7 @@ export default function App() {
       </p>
       <div id="app">
         <header>
-          <a className="brand" href={import.meta.env.BASE_URL}>
+          <a className="brand" href={import.meta.env.BASE_URL} onClick={restartAtHome}>
             ✧ <span>Проксемика</span>
           </a>
           <span className="eyebrow">
