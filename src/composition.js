@@ -47,7 +47,7 @@ export function createMineralLayer(output) {
   };
 }
 
-export function createComposition(output, onStage, initialStage = 1) {
+export function createComposition(output, onStage, initialStage = 1, onSampleStep) {
   const mix = new Tone.Volume(-12).connect(output);
   const echo = new Tone.FeedbackDelay({ delayTime: 0.81, feedback: 0.29, wet: 1 });
   const reflected = new Tone.Filter(1830, 'lowpass');
@@ -86,7 +86,7 @@ export function createComposition(output, onStage, initialStage = 1) {
   let playing = true;
   const event = transport.scheduleRepeat(time => {
     const bar = Math.floor(pulse / 16);
-    const offset = pulse++ % 16;
+    const offset = pulse++ % 16; onSampleStep?.(bar, offset, time);
     if (offset === 0) {
       phrase = phrases[bar] ?? phrases[Math.floor(Math.random() * phrases.length)];
       if (bar < phrases.length && bar + 1 > initialStage) {
