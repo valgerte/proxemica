@@ -38,7 +38,7 @@ header .brand {
 }
 header > .eyebrow, header nav button {
   opacity: 1;
-  color: #694c54;
+  color: rgb(105 76 84 / 62%);
   font-weight: 400;
 }
 header > .eyebrow {
