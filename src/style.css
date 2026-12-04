@@ -1,4 +1,4 @@
-@import url("https://fonts.googleapis.com/css2?family=Geologica:wght@500&family=Golos+Text:wght@400..700&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Geologica:wght@400&family=Golos+Text:wght@400..700&display=swap");
 
 html {
   text-transform: lowercase;
@@ -15,7 +15,7 @@ header{padding:28px 38px}.brand{font-size:34px}header>.eyebrow{font-size:8px;let
 .brand {
   font-family: Geologica, "Golos Text", system-ui, sans-serif;
   font-size: clamp(18px, 2.4vw, 33px);
-  font-weight: 500;
+  font-weight: 400;
   letter-spacing: -0.025em;
 }
 .intro button { font-weight: 500; letter-spacing: -0.025em; }
@@ -38,17 +38,19 @@ header .brand {
 }
 header > .eyebrow, header nav button {
   opacity: 1;
-  color: rgb(105 76 84 / 62%);
+  color: #63464e;
   font-weight: 400;
 }
 header > .eyebrow {
   display: block;
-  font-size: 13px;
+  border: 0;
+  padding: 0;
+  font-size: 14px;
   line-height: 1.35;
   letter-spacing: .035em;
 }
 header nav button {
-  font-size: 15px;
+  font-size: 16px;
   letter-spacing: .015em;
   min-height: 44px;
 }
@@ -57,9 +59,9 @@ header nav button {
 .intro #enter:hover, .intro #enter:focus-visible { color: var(--ink); }
 @media (max-width: 650px) {
   header { gap: 6px 12px; flex-wrap: wrap; }
-  header > .eyebrow { border: 0; padding: 0; font-size: 12px; }
+  header > .eyebrow { border: 0; padding: 0; font-size: 13px; }
   header nav { gap: 12px; }
-  header nav button { font-size: 14px; }
+  header nav button { font-size: 15px; }
 }
 @media (max-width: 460px) {
   header { display: grid; grid-template-columns: 1fr auto; }
@@ -68,3 +70,8 @@ header nav button {
   header > .eyebrow br { display: none; }
   header nav { grid-row: 1; grid-column: 2; }
 }
+
+#mute { min-width: 36px; display: grid; place-items: center; }
+#mute svg { width: 1.25em; height: 1.25em; }
+#mute .sound-off, #mute[aria-pressed="true"] .sound-on { display: none; }
+#mute[aria-pressed="true"] .sound-off { display: inline; }

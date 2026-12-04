@@ -33,8 +33,12 @@ export default function App() {
           </span>
           <nav>
             <button id="help">О работе</button>
-            <button id="mute" aria-label="Выключить звук">
-              Звук
+            <button id="mute" aria-label="приглушить звук" aria-pressed="false" title="выключить звук">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M3 9h4l5-4v14l-5-4H3z" />
+                <path className="sound-on" d="M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14" />
+                <path className="sound-off" d="m16 9 5 6m0-6-5 6" />
+              </svg>
             </button>
           </nav>
         </header>
