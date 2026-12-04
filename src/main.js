@@ -41,7 +41,7 @@ function stopScore() {
 }
 
 $('enter').onclick = () => {
-  if (!window.confirm('даёте согласие на включение звука? без него к синтезатору не перейти.')) return;
+  if (!window.confirm('разрешить сайту воспроизводить звук? он нужен для работы синтезатора.')) return;
   play();
   world?.enter();
   $('intro').classList.add('hidden');
