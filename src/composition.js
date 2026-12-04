@@ -1,4 +1,5 @@
 import * as Tone from 'tone';
+import accentUrl from './sounds/mineral-accents.mp3?url';
 
 const beat = 0.6;
 // Piano voicing, open string, and two breaths for each architectural phrase.
@@ -18,6 +19,7 @@ export function createMineralLayer(output) {
   const bed = new Tone.Filter({ type: 'lowpass', frequency: 2350, Q: 0.4 }).connect(output);
   const air = new Tone.Noise({ type: 'white', volume: -32, fadeIn: 1.4 }).connect(bed).start();
   const pan = new Tone.Panner(0.13).connect(output);
+  const accents = new Tone.Player({ url: accentUrl, volume: -8 }).connect(pan);
   const modes = [0, -12, -22].map((volume, i) => new Tone.Synth({
     oscillator: { type: 'sine' }, volume: volume - 11,
     envelope: { attack: 0.016, decay: 0.21, sustain: 0.32, release: [1.32, 0.62, 0.24][i] },
@@ -29,16 +31,19 @@ export function createMineralLayer(output) {
   }).connect(stone);
   return {
     tick(bar, offset, time, note) {
-      if (offset === (bar % 2 ? 11 : 6)) {
+      if (bar % 4 === 0 && offset === 6 && accents.loaded) {
+        accents.start(time, 2, 1.2);
+      } else if (offset === (bar % 2 ? 11 : 6)) {
         const hz = Tone.Frequency(note).toFrequency();
         modes.forEach((voice, i) => voice.triggerAttackRelease(hz * [1, 1.54, 2.37][i], 0.22, time, 0.54));
       }
+      if (bar % 4 === 1 && offset === 12 && accents.loaded) accents.start(time, 0, 1.35);
       if (offset === (bar % 2 ? 3 : 12)) {
         const taps = bar % 2 ? [0, 0.067] : [0, 0.039, 0.124];
         taps.forEach((dt, i) => grain.triggerAttackRelease(0.012, time + dt, 0.62 / (1 + i * 0.35)));
       }
     },
-    dispose() { [air, bed, ...modes, grain, stone, pan].forEach(node => node.dispose()); },
+    dispose() { [accents, air, bed, ...modes, grain, stone, pan].forEach(node => node.dispose()); },
   };
 }
 
