@@ -5,7 +5,7 @@ export class SoundEngine{
  async add(s){if(this.voices.has(s.id))return;const bytes=await s.blob.arrayBuffer();const buffer=await Tone.getContext().rawContext.decodeAudioData(bytes);const player=new Tone.Player(buffer);const filter=new Tone.Filter(s.controls.filter,'lowpass');const delay=new Tone.FeedbackDelay('8n',.25);const reverb=new Tone.Reverb({decay:3,wet:s.controls.reverb});const pan=new Tone.Panner(s.controls.pan);const volume=new Tone.Volume(s.controls.volume);player.chain(filter,delay,reverb,pan,volume,this.limiter);this.voices.set(s.id,{player,filter,delay,reverb,pan,volume,duration:buffer.duration});this.update(s);return buffer.duration}
  update(s){const v=this.voices.get(s.id);if(!v)return;const c=s.controls;v.player.playbackRate=c.rate;v.player.loop=c.loop;v.player.fadeIn=c.fade;v.player.fadeOut=c.fade;v.filter.frequency.rampTo(c.filter,.1);v.delay.wet.rampTo(c.delay,.1);v.reverb.wet.rampTo(c.reverb,.1);v.pan.pan.rampTo(c.pan,.1);v.volume.volume.rampTo(c.volume,.1)}
  async toggle(s){await this.ready();await this.add(s);const v=this.voices.get(s.id);if(v.player.state==='started')v.player.stop();else v.player.start();}
- async playAll(samples, isCurrent = () => true) {
+ playAt(id, time) {  const voice = this.voices.get(id);  if (!voice || voice.player.state === 'started') return false;  voice.player.start(time);  return true; } async playAll(samples, isCurrent = () => true) {
   await this.ready();
   for (const sample of samples) {
     if (!isCurrent()) return;
