@@ -13,6 +13,35 @@ const phrases = [
   [['E4','G4','D5'], 'C4', 'E4', 'G4'],
 ];
 
+// A damped mineral resonance: a warm fundamental, faint uneven upper modes.
+export function createMineralLayer(output) {
+  const bed = new Tone.Filter({ type: 'lowpass', frequency: 2350, Q: 0.4 }).connect(output);
+  const air = new Tone.Noise({ type: 'white', volume: -32, fadeIn: 1.4 }).connect(bed).start();
+  const pan = new Tone.Panner(0.13).connect(output);
+  const modes = [0, -12, -22].map((volume, i) => new Tone.Synth({
+    oscillator: { type: 'sine' }, volume: volume - 11,
+    envelope: { attack: 0.016, decay: 0.21, sustain: 0.32, release: [1.32, 0.62, 0.24][i] },
+  }).connect(pan));
+  const stone = new Tone.Filter({ type: 'bandpass', frequency: 1340, Q: 0.9 }).connect(pan);
+  const grain = new Tone.NoiseSynth({
+    noise: { type: 'white' }, volume: -15,
+    envelope: { attack: 0.002, decay: 0.014, sustain: 0.03, release: 0.012 },
+  }).connect(stone);
+  return {
+    tick(bar, offset, time, note) {
+      if (offset === (bar % 2 ? 11 : 6)) {
+        const hz = Tone.Frequency(note).toFrequency();
+        modes.forEach((voice, i) => voice.triggerAttackRelease(hz * [1, 1.54, 2.37][i], 0.22, time, 0.54));
+      }
+      if (offset === (bar % 2 ? 3 : 12)) {
+        const taps = bar % 2 ? [0, 0.067] : [0, 0.039, 0.124];
+        taps.forEach((dt, i) => grain.triggerAttackRelease(0.012, time + dt, 0.62 / (1 + i * 0.35)));
+      }
+    },
+    dispose() { [air, bed, ...modes, grain, stone, pan].forEach(node => node.dispose()); },
+  };
+}
+
 export function createComposition(output, onStage, initialStage = 1) {
   const mix = new Tone.Volume(-12).connect(output);
   const echo = new Tone.FeedbackDelay({ delayTime: 0.81, feedback: 0.29, wet: 1 });
@@ -45,6 +74,7 @@ export function createComposition(output, onStage, initialStage = 1) {
     envelope: { attack: 0.22, decay: 0.4, sustain: 0.25, release: 0.32 },
   }).connect(breathFilter);
 
+  const mineral = createMineralLayer(mix);
   const transport = Tone.getTransport();
   let pulse = (initialStage - 1) * 16;
   let phrase = phrases[initialStage - 1];
@@ -59,6 +89,7 @@ export function createComposition(output, onStage, initialStage = 1) {
       }
     }
     const [keys, string, first, answer] = phrase;
+    mineral.tick(bar, offset, time, keys[2]);
     if (offset === 0 || (bar % 3 === 1 && offset === 9)) {
       const pair = offset === 0 ? [keys[0], keys[2]] : [keys[1]];
       pair.forEach((note, i) => piano.triggerAttackRelease(note, 1.85, time + i * 0.18, i ? 0.38 : 0.48));
@@ -78,6 +109,7 @@ export function createComposition(output, onStage, initialStage = 1) {
     playing = false;
     transport.clear(event);
     transport.stop();
+    mineral.dispose();
     [piano, guqin, flute, breath, breathFilter, stringFilter, left, center, right, distance, halo, send, echo, reflected, mix].forEach(node => node.dispose());
   };
 }
