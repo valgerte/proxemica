@@ -9,14 +9,14 @@ const $=id=>document.getElementById(id);let samples=[],selected=null,recorder,st
 try{world=new World($('world'),part=>{const s=samples.find(s=>s.part===part);if(s)select(s)})}catch(e){$('webglFallback').hidden=false;console.error(e)}
 let stopComposition;
 let playbackRequest = 0;
-let stage = 1;
-const stageNames = ['тишина', 'сканирование стен', 'кристаллизация стен', 'сканирование потолка', 'формирование пола', 'передние колонны', 'выход наружу', 'общий план'];
 
-function advanceStage(next) {
-  stage = next;
-  world?.setStage(stage);
-  $('stageNumber').textContent = String(stage).padStart(2, '0');
-  $('stageTitle').textContent = stageNames[stage - 1];
+
+
+function syncScene() {
+  world?.setParts(samples.map(sample => sample.part));
+  $('stageNumber').textContent = String(samples.length).padStart(2, '0');
+  $('stageTitle').textContent = samples.length ? PARTS[samples.at(-1).part].toLowerCase() : 'тишина';
+  
   $('view').textContent = world?.exterior ? 'приблизиться' : 'отдалиться';
 }
 
@@ -25,7 +25,7 @@ async function play() {
   try {
     await engine.ready();
     if (request !== playbackRequest) return;
-    await Promise.all(samples.map(sample => engine.add(sample))); if (request !== playbackRequest) return; const sampleSteps = [0,3,6,8,9,11,12,13,15]; stopComposition ??= createComposition(engine.limiter, advanceStage, stage, (bar, offset, time) => { for (const sample of samples) if (sampleSteps[sample.part] === offset) engine.playAt(sample.id, time); });
+    await Promise.all(samples.map(sample => engine.add(sample))); if (request !== playbackRequest) return; const sampleSteps = [0,3,6,8,9,11,12,13,15]; stopComposition ??= createComposition(engine.limiter, () => {}, 1, (bar, offset, time) => { for (const sample of samples) if (sampleSteps[sample.part] === offset) engine.playAt(sample.id, time); });
     
     render();
   } catch {
@@ -43,7 +43,7 @@ function stopScore() {
 $('enter').onclick = () => {
   if (!window.confirm('разрешить сайту воспроизводить звук? он нужен для работы синтезатора.')) return;
   play();
-  world?.enter();
+  world?.enter(); syncScene();
   $('intro').classList.add('hidden');
   $('dock').classList.remove('hidden');
 };
@@ -78,7 +78,7 @@ async function deleteSample(sample) {
   try {
     await db.remove(sample.id);
     engine.delete(sample.id);
-    samples = samples.filter(item => item.id !== sample.id);
+    samples = samples.filter(item => item.id !== sample.id); syncScene();
     if (selected?.id === sample.id) {
       selected = null;
       $('editor').classList.add('hidden');
@@ -97,7 +97,7 @@ let decodeContext;function engineContext(){return decodeContext??=new AudioConte
 $('import').onclick=()=>{$('file').click()};$('file').onchange=async()=>{const f=$('file').files[0];if(!f)return;try{if(f.size>50*1024*1024)throw Error('Файл больше 50 МБ');await preview(f,f.name.replace(/\.[^.]+$/,''))}catch(e){notify(e.message==='Файл больше 50 МБ'?e.message:'Этот аудиофайл не удалось прочитать')}$('file').value=''};
 $('record').onclick=async()=>{if(recorder?.state==='recording'){recorder.stop();return}engine.master.mute=true;engine.muted=true;try{stream=await navigator.mediaDevices.getUserMedia({audio:true});chunks=[];recorder=new MediaRecorder(stream);recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};recorder.onstop=async()=>{clearInterval(timer);stream.getTracks().forEach(t=>t.stop());engine.master.mute=false;engine.muted=false;$('record').classList.remove('recording');$('record').querySelector('span').textContent='Оставить звук';try{await preview(new Blob(chunks,{type:recorder.mimeType}),'' )}catch{notify('Запись не удалось прочитать')}};recorder.start();startedAt=Date.now();$('record').classList.add('recording');timer=setInterval(()=>{const seconds=Math.floor((Date.now()-startedAt)/1000);$('record').querySelector('span').textContent='Стоп · '+seconds+' с';if(seconds>=120)recorder.stop()},250)}catch(e){stream?.getTracks().forEach(t=>t.stop());engine.master.mute=false;engine.muted=false;notify('Микрофон недоступен. Разреши доступ в браузере или импортируй аудиофайл.')}};
 function clearPreview(){$('preview').pause();$('preview').removeAttribute('src');if(previewURL)URL.revokeObjectURL(previewURL);previewURL=null;pending=null;$('captureDialog').close()}
-$('discard').onclick=clearPreview;$('captureDialog').addEventListener('cancel',clearPreview);$('save').onclick=async()=>{if(!pending)return;$('save').disabled=true;try{const occupied=new Set(samples.map(s=>s.part));let part=PARTS.findIndex((_,i)=>!occupied.has(i));if(part<0)part=samples.length%PARTS.length;const s={id:crypto.randomUUID(),timestamp:Date.now(),label:$('label').value.trim()||'Звук '+(samples.length+1),...pending,part,controls:db.defaults()};await db.put(s);samples.push(s);await engine.add(s);clearPreview();render();select(s);notify('След остался.')}catch{notify('Не удалось сохранить звук. Проверь свободное место в браузере.')}finally{$('save').disabled=false}};
+$('discard').onclick=clearPreview;$('captureDialog').addEventListener('cancel',clearPreview);$('save').onclick=async()=>{if(!pending)return;$('save').disabled=true;try{const occupied=new Set(samples.map(s=>s.part));let part=PARTS.findIndex((_,i)=>!occupied.has(i));if(part<0)part=samples.length%PARTS.length;const s={id:crypto.randomUUID(),timestamp:Date.now(),label:$('label').value.trim()||'Звук '+(samples.length+1),...pending,part,controls:db.defaults()};await db.put(s);samples.push(s);await engine.add(s);syncScene();clearPreview();render();select(s);notify('След остался.')}catch{notify('Не удалось сохранить звук. Проверь свободное место в браузере.')}finally{$('save').disabled=false}};
 try{samples=(await db.all()).sort((a,b)=>a.timestamp-b.timestamp);render()}catch{notify('Локальное хранилище недоступно. Разреши хранение данных для этого сайта.')}
 window.addEventListener('pagehide',()=>{stopScore();stream?.getTracks().forEach(t=>t.stop())});
 setInterval(renderSamples, 600);
