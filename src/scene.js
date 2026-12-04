@@ -56,7 +56,7 @@ export class World{
  }
  enter(){this.entered=true}
  wide(value){this.exterior=value}
- demo(stage){this.entered=true;this.exterior=stage>=7;this.parts.forEach(p=>p.target=0);if(stage===2){this.parts[0].target=SCAN_ONLY;this.parts[1].target=SCAN_ONLY}if(stage>=3){this.parts[0].target=1;this.parts[1].target=1}if(stage===4)this.parts[2].target=SCAN_ONLY;if(stage>=5){this.parts[2].target=1;this.parts[3].target=1}this.platform.target=this.parts[3].target;if(stage>=6){this.parts[4].target=1;this.parts[5].target=1}if(stage>=7)this.parts.slice(6).forEach(p=>p.target=1);this.demoStage=stage}
+ setStage(stage){this.entered=true;this.exterior=stage>=7;this.parts.forEach(p=>p.target=0);if(stage===2){this.parts[0].target=SCAN_ONLY;this.parts[1].target=SCAN_ONLY}if(stage>=3){this.parts[0].target=1;this.parts[1].target=1}if(stage===4)this.parts[2].target=SCAN_ONLY;if(stage>=5){this.parts[2].target=1;this.parts[3].target=1}this.platform.target=this.parts[3].target;if(stage>=6){this.parts[4].target=1;this.parts[5].target=1}if(stage>=7)this.parts.slice(6).forEach(p=>p.target=1);this.scoreStage=stage}
  hasDemoSoundCue(stage) {
    switch (stage) {
      case 2: return this.parts[0].points.visible;
@@ -90,6 +90,6 @@ export class World{
      }
      earlierPartsPending ||= batchPending;
    }
-   const outside = this.exterior && (!this.demoStage || this.parts[5].progress === 1);
-   const dest=!this.entered?new THREE.Vector3(0,6,-7):outside?(this.demoStage===7?new THREE.Vector3(0,7,22):new THREE.Vector3(25,16,45)):new THREE.Vector3(0,5.5,15);this.camera.position.lerp(dest,this.reduce?1:1-Math.exp(-dt*.65));const look=this.entered&&outside?new THREE.Vector3(0,6,-2):new THREE.Vector3(0,6,-12);this.target.lerp(look,1-Math.exp(-dt*.65));this.camera.lookAt(this.target);this.core.rotation.z=this.reduce?0:Math.sin(time*.35)*.025;this.renderer.render(this.scene,this.camera)}
+   const outside = this.exterior && (!this.scoreStage || this.parts[5].progress === 1);
+   const dest=!this.entered?new THREE.Vector3(0,6,-7):outside?(this.scoreStage===7?new THREE.Vector3(0,7,22):new THREE.Vector3(25,16,45)):new THREE.Vector3(0,5.5,15);this.camera.position.lerp(dest,this.reduce?1:1-Math.exp(-dt*.65));const look=this.entered&&outside?new THREE.Vector3(0,6,-2):new THREE.Vector3(0,6,-12);this.target.lerp(look,1-Math.exp(-dt*.65));this.camera.lookAt(this.target);this.core.rotation.z=this.reduce?0:Math.sin(time*.35)*.025;this.renderer.render(this.scene,this.camera)}
 }

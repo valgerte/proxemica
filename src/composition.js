@@ -2,15 +2,17 @@ import * as Tone from 'tone';
 
 const beat = 0.6;
 const phrases = [
-  { start: 0, stage: 2, chords: [['D2', 'F3', 'A4'], ['Bb1', 'F3', 'C5']], cutoff: 560, level: -14, density: 4 },
-  { start: 16, stage: 4, chords: [['G2', 'Bb3', 'D5'], ['Bb1', 'D4', 'F5'], ['C2', 'G3', 'E5']], cutoff: 1600, level: -9, density: 3 },
-  { start: 40, stage: 7, chords: [['D2', 'A3', 'F5'], ['Bb1', 'F4', 'D5'], ['G2', 'D4', 'A5']], cutoff: 3300, level: -5, density: 2 },
-  { start: 64, stage: 8, chords: [['F2', 'A3', 'C5'], ['A1', 'E3', 'G4']], cutoff: 910, level: -13, density: 4 },
-  { start: 80, stage: 1, chords: [['D2', 'A3', 'D5']], cutoff: 430, level: -23, density: 8 },
+  { chord: ['D2', 'F3', 'A4'], cutoff: 430, level: -20, density: 8 },
+  { chord: ['Bb1', 'F3', 'C5'], cutoff: 620, level: -16, density: 6 },
+  { chord: ['D2', 'A3', 'F5'], cutoff: 950, level: -14, density: 4 },
+  { chord: ['G2', 'Bb3', 'D5'], cutoff: 1400, level: -12, density: 3 },
+  { chord: ['Bb1', 'D4', 'F5'], cutoff: 1700, level: -11, density: 3 },
+  { chord: ['C2', 'G3', 'E5'], cutoff: 2100, level: -10, density: 2 },
+  { chord: ['D2', 'A3', 'F5'], cutoff: 2800, level: -9, density: 2 },
+  { chord: ['F2', 'A3', 'C5'], cutoff: 1050, level: -14, density: 4 },
 ];
-const cycle = 88;
 
-export function createComposition(output, onStage) {
+export function createComposition(output, onStage, initialStage = 1) {
   const filter = new Tone.Filter(560, 'lowpass');
   const volume = new Tone.Volume(-48);
   filter.chain(volume, output);
@@ -32,28 +34,32 @@ export function createComposition(output, onStage) {
   }).connect(filter);
 
   const transport = Tone.getTransport();
-  let pulse = 0;
+  let pulse = (initialStage - 1) * 16;
+  let phrase = phrases[initialStage - 1];
   let playing = true;
   const event = transport.scheduleRepeat(time => {
-    const position = pulse++ % cycle;
-    const phrase = phrases.findLast(item => position >= item.start);
-    const offset = position - phrase.start;
-    const [root, middle, high] = phrase.chords[Math.floor(offset / 8) % phrase.chords.length];
-
+    const bar = Math.floor(pulse / 16);
+    const offset = pulse++ % 16;
     if (offset === 0) {
+      phrase = bar < phrases.length ? phrases[bar] : phrases[Math.floor(Math.random() * phrases.length)];
+      if (bar < phrases.length && bar + 1 > initialStage) {
+        Tone.getDraw().schedule(() => { if (playing) onStage(bar + 1); }, time);
+      }
       filter.frequency.exponentialRampTo(phrase.cutoff, 2.4, time);
       volume.volume.rampTo(phrase.level, 2.4, time);
-      Tone.getDraw().schedule(() => { if (playing) onStage(phrase.stage); }, time);
+
     }
+    const [root, middle, high] = phrase.chord;
     if (offset % 8 === 0) bass.triggerAttackRelease(root, 3.8, time, 0.58);
-    if (offset % 8 === 2) harmony.triggerAttackRelease(middle, 2.6, time, 0.5);
-    if ((offset + 1) % phrase.density === 0) crystal.triggerAttackRelease(high, 0.24, time, 0.37);
+    if (bar >= 1 && offset % 8 === 2) harmony.triggerAttackRelease(middle, 2.6, time, 0.5);
+    if (bar >= 2 && offset < 14 && (offset + 1) % phrase.density === 0) crystal.triggerAttackRelease(high, 0.24, time, 0.37);
   }, beat, transport.seconds + 0.12);
 
   if (transport.state !== 'started') transport.start();
   return () => {
     playing = false;
     transport.clear(event);
+    transport.stop();
     [bass, harmony, crystal, filter, volume].forEach(node => node.dispose());
   };
 }
