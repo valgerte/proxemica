@@ -1,13 +1,23 @@
-import { Color, DoubleSide, MeshPhysicalMaterial } from 'three';
+import { Color, DoubleSide, TextureLoader, MirroredRepeatWrapping } from 'three';
+
+let inclusionMap;
+function getInclusionMap() {
+  if (!inclusionMap) {
+    inclusionMap = new TextureLoader().load(new URL('./textures/quartz-inclusions.jpg', import.meta.url).href);
+    inclusionMap.wrapS = inclusionMap.wrapT = MirroredRepeatWrapping;
+  }
+  return inclusionMap;
+}
 
 export function createQuartzMaterial(template, polished = false) {
   const material = template.clone();
   material.onBeforeCompile = shader => {
+    shader.uniforms.quartzInclusions = { value: getInclusionMap() };
     shader.uniforms.quartzScale = { value: polished ? 1.65 : 0.85 };
-    shader.uniforms.quartzPeach = { value: new Color('#eeb794') };
-    shader.uniforms.quartzRose = { value: new Color('#c58898') };
-    shader.uniforms.quartzLavender = { value: new Color('#b8add7') };
-    shader.uniforms.quartzMilk = { value: new Color('#f8dfd2') };
+    shader.uniforms.quartzPeach = { value: new Color('#efbd9f') };
+    shader.uniforms.quartzRose = { value: new Color('#b87982') };
+    shader.uniforms.quartzLavender = { value: new Color('#cbb9d6') };
+    shader.uniforms.quartzMilk = { value: new Color('#fae8db') };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 quartzPosition;')
       .replace('#include <begin_vertex>', `
@@ -17,6 +27,7 @@ export function createQuartzMaterial(template, polished = false) {
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `
       #include <common>
       varying vec3 quartzPosition;
+      uniform sampler2D quartzInclusions;
       uniform float quartzScale;
       uniform vec3 quartzPeach;
       uniform vec3 quartzRose;
@@ -40,11 +51,6 @@ export function createQuartzMaterial(template, polished = false) {
               mix(quartzHash(i + vec3(0,1,1)), quartzHash(i + vec3(1,1,1)), u.x), u.y), u.z);
       }
 
-      float quartzSeam(float layer, float width) {
-        float distanceToPlane = abs(fract(layer + 0.5) - 0.5);
-        float edge = min(0.1, fwidth(layer));
-        return 1.0 - smoothstep(width, width + edge + 0.018, distanceToPlane);
-      }
     `).replace('#include <color_fragment>', `
       #include <color_fragment>
       vec3 mineralPoint = quartzPosition * quartzScale;
@@ -58,15 +64,15 @@ export function createQuartzMaterial(template, polished = false) {
       float grains = 0.51 * cloud + 0.35 * pockets + 0.14 * detail;
       vec3 deposit = mix(quartzRose, quartzPeach, smoothstep(0.20, 0.78, cloud));
       deposit = mix(deposit, quartzLavender, 0.58 * smoothstep(0.57, 0.81, pockets));
-      float cleavage = dot(growth, vec3(0.99, 0.48, -0.37)) + drift * 0.64;
-      float branch = dot(growth, vec3(-0.34, 1.18, 0.31)) + mass * 0.48;
-      float fractureA = quartzSeam(cleavage, mix(0.012, 0.046, pockets));
-      float fractureB = quartzSeam(branch, mix(0.007, 0.027, broadCloud));
-      float veins = max(fractureA * smoothstep(0.41, 0.69, pockets),
-                        fractureB * smoothstep(0.51, 0.76, drift));
-      float inclusions = smoothstep(0.43, 0.70, grains);
-      float haze = quartzSeam(cleavage, 0.11) * inclusions * 0.17;
-      float milk = clamp(0.55 * inclusions + 0.58 * veins + haze, 0.0, 0.91);
+      // Oblique sections through the photographic grain avoid UV seams on the bevels.
+      vec2 section = vec2(dot(mineralPoint, vec3(.34,.08,.23)), dot(mineralPoint, vec3(-.12,.39,.19)));
+      vec2 strata = texture2D(quartzInclusions, section + drift * .09).rg;
+      float farLayer = texture2D(quartzInclusions, section.yx * .71 + vec2(.37,.19)
+          + normalize(vViewPosition).xy * .055).r;
+      float inclusions = smoothstep(.40,.76,.48 * strata.r + .30 * farLayer + .22 * cloud);
+      float wisps = smoothstep(.57,.84,strata.g) * smoothstep(.31,.66,pockets);
+      deposit = mix(deposit, quartzLavender, .45 * smoothstep(.44,.67,mass) * (1.0 - inclusions));
+      float milk = clamp(.58 * inclusions + .37 * wisps + .13 * smoothstep(.52,.67,grains), 0.0, .88);
       diffuseColor.rgb *= mix(deposit, quartzMilk, milk);
     `).replace('#include <roughnessmap_fragment>', `
       #include <roughnessmap_fragment>
@@ -76,7 +82,7 @@ export function createQuartzMaterial(template, polished = false) {
 
   if (polished) {
     material.roughness = 0.11;
-    material.transmission = 0.37;
+    material.transmission = 0.23;
     material.thickness = 0.85;
   }
   return material;
@@ -84,7 +90,7 @@ export function createQuartzMaterial(template, polished = false) {
 
 export const quartzSurface = {
   color: 0xffffff,
-  roughness: 0.23,
+  roughness: 0.19,
   transmission: 0.22,
   thickness: 1.3,
   attenuationColor: '#f4cdbd',
@@ -92,7 +98,7 @@ export const quartzSurface = {
   ior: 1.53,
   clearcoat: 0.78,
   clearcoatRoughness: 0.14,
-  iridescence: 0.18,
+  iridescence: 0.035,
   side: DoubleSide,
   transparent: true,
 };
