@@ -32,7 +32,7 @@ export class World{
     const fill=new THREE.DirectionalLight('#eff5ff',.72);fill.position.set(14,12,-9);this.scene.add(fill);
     this.gradient=architectureGradient();
     this.base=new THREE.MeshPhysicalMaterial(quartzSurface);
-    this.quality=innerWidth<760?.55:1;
+    this.quality=innerWidth<760?.55:1;this.detail=1;this.slowFrames=0;this.lastDetail=0;
     this.build();
     this.ray=new THREE.Raycaster();this.pointer=new THREE.Vector2();
     this.handleClick=e=>{
@@ -199,7 +199,16 @@ export class World{
   }
   animate(){
     this.frame=requestAnimationFrame(()=>this.animate());
-    const dt=Math.min(.09,this.clock.getDelta()),time=this.clock.elapsedTime;
+    const rawDt=this.clock.getDelta(),dt=Math.min(.09,rawDt),time=this.clock.elapsedTime;
+    if(!this.reduce&&this.entered){
+      this.slowFrames=rawDt>.055?this.slowFrames+1:Math.max(0,this.slowFrames-2);
+      if(this.slowFrames>14&&time-this.lastDetail>2&&this.detail>.58){
+        this.detail=Math.max(.56,this.detail*.8);this.lastDetail=time;this.slowFrames=0;
+        const dpr=Math.max(.8,this.renderer.getPixelRatio()*.84);this.renderer.setPixelRatio(dpr);
+        for(const part of this.revealOrder.flat())part.points.material.uniforms.pixelRatio.value=dpr;
+        this.dirty=true;
+      }
+    }
     let earlierPending=false;
     for(const batch of this.revealOrder){
       const growing=batch.some(p=>p.target>p.progress);
@@ -229,8 +238,10 @@ export class World{
       for(const part of this.revealOrder.flat()){
         const focus=part.trace===this.hovered?1:part.trace===this.selected ? .56 : this.active.has(part.trace) ? .18 : 0;
         const u=part.points.material.uniforms;
+        const count=part.points.geometry.attributes.position.count;
+        part.points.geometry.setDrawRange(0,Math.max(1,Math.floor(count*this.detail*(this.exterior ? .84 : 1))));
         u.audio.value.copy(this.signal);u.highlight.value=focus;u.time.value=time;
-        for(const m of part.meshes){const s=m.material.userData;s.audio.value.copy(this.signal);s.highlight.value=focus;}
+        for(const m of part.meshes){const s=m.material.userData;s.audio.value.copy(this.signal);s.highlight.value=focus;s.time.value=time;}
       }
       this.canvas.dataset.built=String(this.revealOrder.filter(batch=>batch.every(p=>p.progress===1)).length);
       this.canvas.dataset.flight=String(Math.max(0,...this.revealOrder.flat().filter(p=>p.target>p.progress).map(p=>p.progress)).toFixed(3));

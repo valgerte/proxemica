@@ -184,7 +184,7 @@ def run(url, sample_file):
             page.locator("#label").fill("Тест движения")
             page.locator("#save").click()
             expect(page.locator("#count")).to_have_text("1/6")
-            page.wait_for_function("() => Number(document.querySelector('#world').dataset.flight) > .19",timeout=60000)
+            page.wait_for_function("() => Number(document.querySelector('#world').dataset.flight) > .34",timeout=60000)
             page.screenshot(path=str(screenshots/"05-flight.png"))
             expect(page.locator("#world")).to_have_attribute("data-built","1",timeout=60000)
             page.screenshot(path=str(screenshots/"06-wall.png"))

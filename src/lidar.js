@@ -23,9 +23,16 @@ export function createScanCloud(meshes, pixelRatio = 1, gradient = null, quality
       const field=0.65+0.35*Math.sin(point.x*.9+point.z*.54)*Math.cos(point.y*.84);
       if(random()>field)continue;
       vertices.push(point.x,point.y,point.z);
-      const angle=random()*Math.PI*2, radius=18+random()*32;
+      const angle=random()*Math.PI*2, radius=18+random()*24;
       starts.push(point.x+Math.cos(angle)*radius,point.y+(random()-.34)*28,point.z+Math.sin(angle)*radius);
       variations.push(random(),random(),random(),random());
+    }
+  }
+  // Shuffle correlated attributes together: lower detail keeps every surface represented.
+  for(let i=vertices.length/3-1;i>0;i--){
+    const j=Math.floor(random()*(i+1));
+    for(const [array,stride] of [[vertices,3],[starts,3],[variations,4]])for(let k=0;k<stride;k++){
+      const a=i*stride+k,b=j*stride+k;[array[a],array[b]]=[array[b],array[a]];
     }
   }
   const geometry=new THREE.BufferGeometry();
@@ -44,7 +51,7 @@ export function createScanCloud(meshes, pixelRatio = 1, gradient = null, quality
       uniform vec4 audio;
       varying vec3 vTarget;
       varying vec4 vVariation;
-      varying float vAlpha,vLock;
+      varying float vAlpha,vLock,vGlow;
       void main(){
         vTarget=position;vVariation=aVariation;
         float start=aVariation.x*.35;
@@ -55,14 +62,16 @@ export function createScanCloud(meshes, pixelRatio = 1, gradient = null, quality
         p.y+=sin(time*.8+aVariation.x*16.0)*audio.x*.07*(1.0-eased*.7);
         p+=sin(vec3(1.0,2.1,3.8)*time*2.0+aVariation.z*20.0)*audio.z*.035;
         vLock=eased;
-        float settle=smoothstep(.01,.11,travel);
+        float settle=smoothstep(.005,.055,travel);
         float reveal=smoothstep(.5,.96,progress+aVariation.z*.09);
         // Keep sparse imperfect scan fragments on the final geometry.
         float retained=step(.94,aVariation.w)*.48;
         vAlpha=settle*mix(1.0,retained,reveal)*(.7+.3*aVariation.y);
+        vGlow=smoothstep(.95,.995,aVariation.z)*smoothstep(.58,.93,progress)*(.24+.45*audio.z);
         vec4 mv=modelViewMatrix*vec4(p,1.0);
         gl_Position=projectionMatrix*mv;
-        gl_PointSize=clamp((34.0/max(4.0,-mv.z))*(.8+aVariation.z*.9),1.2,3.8)*pixelRatio*(1.0+highlight*.4+audio.z*.12);
+        float inFlight=1.0-smoothstep(.48,.85,progress);
+        gl_PointSize=clamp((68.0/max(4.0,-mv.z))*(.8+aVariation.z*.9),1.6,4.0)*pixelRatio*(1.0+inFlight*.35+highlight*.4+audio.z*.12+vGlow*.8);
       }`,
     fragmentShader:`
       uniform sampler2D gradient;
@@ -70,14 +79,15 @@ export function createScanCloud(meshes, pixelRatio = 1, gradient = null, quality
       uniform vec4 audio;
       varying vec3 vTarget;
       varying vec4 vVariation;
-      varying float vAlpha,vLock;
+      varying float vAlpha,vLock,vGlow;
       ${GRADIENT_GLSL}
       void main(){
         vec2 q=abs(gl_PointCoord-.5);
-        float circle=1.0-smoothstep(.30,.5,length(q));
+        float circle=1.0-smoothstep(.33,.51,length(q));
         float square=1.0-smoothstep(.37,.5,max(q.x,q.y));
         float facet=step(.9,vVariation.w)*smoothstep(.20,.32,progress)*(1.0-smoothstep(.68,.85,progress));
-        float a=mix(circle,square,facet)*vAlpha;
+        float halo=exp(-dot(q,q)*11.0)*vGlow*.23;
+        float a=(mix(circle,square,facet)+halo)*vAlpha;
         if(a<.018)discard;
         vec3 color=texture2D(gradient,architectureUV(vTarget)).rgb;
         // Frequency affects luminance, never replaces the source hue.

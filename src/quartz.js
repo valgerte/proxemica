@@ -10,13 +10,13 @@ function getInclusionMap() {
 }
 export function createQuartzMaterial(template,gradient=null){
   const material=template.clone();
-  const reveal={value:0}, audio={value:new Vector4()}, highlight={value:0};
-  material.userData={reveal,audio,highlight};
+  const reveal={value:0}, audio={value:new Vector4()}, highlight={value:0}, time={value:0};
+  material.userData={reveal,audio,highlight,time};
   material.customProgramCacheKey=()=> 'proxemica-quartz-v2';
   material.onBeforeCompile=shader=>{
-    Object.assign(shader.uniforms,{architectureGradient:{value:gradient},mineralTexture:{value:getInclusionMap()},revealProgress:reveal,traceSignal:audio,traceHighlight:highlight});
-    shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vArchitecture;')
-      .replace('#include <begin_vertex>','#include <begin_vertex>\nvArchitecture=(modelMatrix*vec4(position,1.0)).xyz;');
+    Object.assign(shader.uniforms,{architectureGradient:{value:gradient},mineralTexture:{value:getInclusionMap()},revealProgress:reveal,traceSignal:audio,traceHighlight:highlight,traceTime:time});
+    shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vArchitecture;\nuniform vec4 traceSignal;\nuniform float traceTime;')
+      .replace('#include <begin_vertex>','#include <begin_vertex>\nvArchitecture=(modelMatrix*vec4(position,1.0)).xyz;\ntransformed+=normal*traceSignal.x*.045*sin(vArchitecture.y*.30+vArchitecture.z*.22+traceTime*.65);');
     shader.fragmentShader=shader.fragmentShader.replace('#include <common>',`
       #include <common>
       varying vec3 vArchitecture;
@@ -48,7 +48,7 @@ export function createQuartzMaterial(template,gradient=null){
       normal=normalize(normal+vec3(dFdx(fragments)*.62,dFdy(fragments)*.62,0.0));
       `).replace('#include <emissivemap_fragment>',`
       #include <emissivemap_fragment>
-      totalEmissiveRadiance+=sourceColor*(.12+.10*internal+.16*glint+traceSignal.y*.055+traceSignal.w*.03+traceHighlight*.105);
+      totalEmissiveRadiance+=sourceColor*(.12+.10*internal+.16*glint+traceSignal.z*.09*glint+traceSignal.y*.055*(1.0+(1.0-growth)*.5)+traceSignal.w*.03+traceHighlight*.105);
       `);
   };
   return material;
