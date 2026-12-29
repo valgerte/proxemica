@@ -14,8 +14,7 @@ export default function App(){
         <a className="brand" href={import.meta.env.BASE_URL} aria-label="проксемика: начать исполнение"><Wordmark/></a>
         <div className="top-tools hidden" id="topTools">
           <div className="theme-control">
-            <label htmlFor="theme">пресет</label>
-            <select id="theme" aria-describedby="themeHint" aria-label="пресет">{PRESETS.map(([id,label])=><option key={id} value={id}>{label.toLowerCase()}</option>)}</select>
+            <div id="themeChoice"/>
             <small id="themeHint"></small>
           </div>
           <div className="navigation"><button title="сменить расстояние до здания" id="view">отдалиться</button><button id="finish" title="Завершить исполнение и вернуться к началу" aria-label="Завершить исполнение">завершить</button></div>
@@ -60,6 +59,11 @@ export default function App(){
         </div>
       </footer>
       <div id="notice" role="status" aria-live="polite"></div>
+      <dialog id="clearDialog" aria-labelledby="clearTitle">
+        <form method="dialog"><p id="clearTitle">удалить все записи и начать заново?</p>
+          <div className="dialog-actions"><button value="cancel">отмена</button><button value="clear" className="primary">удалить всё</button></div>
+        </form>
+      </dialog>
       <dialog id="captureDialog">
         <h2>звуковой след</h2>
         <audio id="preview" controls aria-label="Прослушать запись"/>

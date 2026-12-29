@@ -1,3 +1,5 @@
+import Choice from "./Choice.jsx";
+import { PRESETS } from "./App.jsx";
 import { createElement } from "react";
 import { createRoot } from "react-dom/client";
 import SampleList from "./SampleList.jsx";
@@ -41,6 +43,7 @@ catch { liveSettings = defaultLiveSettings(); }
 const generatedFallback = generateProfile(0, 0, 0.35, false);
 
 let engine;
+const themeRoot = createRoot($("themeChoice"));
 const sampleRoot = createRoot($("samples"));
 const sequenceRoot = createRoot($("sequenceControls"));
 const traceRoot = createRoot($("traceControls"));
@@ -52,7 +55,7 @@ const effectsRoot = createRoot($("effects"));
 const notify = (text) => {
   $("notice").textContent = text;
   clearTimeout(notify.timer);
-  notify.timer = setTimeout(() => ($("notice").textContent = ""), 6500);
+  notify.timer = setTimeout(() => ($("notice").textContent = ""), text.length>50 ? 5000 : 2100);
 };
 function initWorld(activate = true) {
   if(world) { if(activate)world.enter(); return; }
@@ -242,7 +245,10 @@ $("playAll").onclick = () => composition ? stopScore() : play();
 $("masterScope").onclick = () => { scope="global"; render(); };
 $("localScope").onclick = () => { if(samples.length) select(selected ?? samples.at(-1)); };
 $("emptyAll").onclick = () => {
-  if(samples.length && confirm("удалить все записи и начать заново?")) void clearSession(true);
+  if(samples.length) { $("clearDialog").returnValue=""; $("clearDialog").showModal(); }
+};
+$("clearDialog").onclose=()=>{
+  if($("clearDialog").returnValue==="clear") void clearSession(true);
 };
 $("resetScope").onclick = () => {
   if (scope === "local" && selected) {
@@ -307,9 +313,10 @@ function setSetting(id,value) {
   setLiveSettings(id==="preset"?presetSettings(liveSettings,value):{...liveSettings,[id]:value});
 }
 function syncTopControls(){
-  $("theme").value=liveSettings.preset;$("themeHint").textContent=stateFor(liveSettings.preset).hint;$("tempo").value=liveSettings.bpm;$("tempoValue").value=liveSettings.bpm+" уд/мин";
+  themeRoot.render(createElement(Choice,{id:"theme",label:"звучание",hint:true,value:liveSettings.preset,options:PRESETS,onChange:id=>setSetting("preset",id)}));
+  $("themeHint").textContent=stateFor(liveSettings.preset).hint;$("tempo").value=liveSettings.bpm;$("tempoValue").value=liveSettings.bpm+" уд/мин";
 }
-$("theme").onchange=()=>setSetting("preset",$("theme").value);
+
 $("tempo").oninput=()=>setSetting("bpm",Number($("tempo").value));
 function renderEffects(){
   const local=scope==="local";
@@ -345,7 +352,7 @@ function renderTraceControls() {
 window.addEventListener("keydown", (event) => {
   if (event.repeat || event.metaKey || event.ctrlKey || event.altKey || !entered) return;
   if (document.querySelector("dialog[open]") || (event.target instanceof HTMLElement &&
-    event.target.closest("input, textarea, select, [contenteditable]"))) return;
+    event.target.closest("input, textarea, select, .choice, [contenteditable]"))) return;
   if (event.code === "Space") { event.preventDefault(); $("playAll").click(); }
   if (event.code === "KeyR") { event.preventDefault(); $("record").click(); }
   if (event.code === "KeyV") { event.preventDefault(); queueRandom(); }
