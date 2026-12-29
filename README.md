@@ -72,7 +72,7 @@ npm run build -- --base=/proxemica/
 Для проверки собранного сайта в Chromium:
 
 ```sh
-pip install playwright==1.51.0
+pip install playwright==1.62.0
 python -m playwright install chromium
 npm run build -- --base=/proxemica/
 python tests/browser.py
