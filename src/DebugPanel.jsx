@@ -1,6 +1,6 @@
 import React from "react";
 import { PULSES_PER_PHRASE } from "./performance.js";
-const names = { keys: "клавиши", string: "струна", breath: "дыхание", mineral: "минералы", samples: "записи" };
+import { TRACK_LABELS as names, PROFILE_FIELDS } from "./live-settings.js";
 const fmt = (n, digits = 2) => Number.isFinite(n) ? n.toFixed(digits) : "—";
 
 function StepRow({ label, steps, active }) {
@@ -31,7 +31,7 @@ export default function DebugPanel({ snapshot, onClose, onMute, playing, loading
     <progress aria-label="Ход музыкального цикла" max={1} value={form?.progress || 0} />
     <h3>секвенсор · 16 импульсов</h3>
     {Object.keys(names).map((id) => <StepRow key={id} label={names[id]} active={frame?.step}
-      steps={id === "samples" ? frame?.plan.map((event) => event.step) : p?.[id === "breath" ? "breaths" : id === "string" ? "strings" : id]} />)}
+      steps={id === "samples" ? frame?.plan.map((event) => event.step) : p?.[PROFILE_FIELDS[id]]} />)}
     <h3>модуляция</h3>
     <dl className="debug-meta" id="debug-mod">
       <dt>LFO · панорама</dt><dd>{fmt(mod?.pan)}</dd>
@@ -39,6 +39,8 @@ export default function DebugPanel({ snapshot, onClose, onMute, playing, loading
       <dt>smooth random</dt><dd>{fmt(mod?.drift)}</dd>
       <dt>sample &amp; hold</dt><dd>{fmt(mod?.hold)}</dd>
       <dt>глубина авто</dt><dd>{fmt(mod?.amount)}</dd>
+      <dt>глубина LFO pan / filter</dt><dd id="debug-depths">{fmt(mod?.depths?.pan)} / {fmt(mod?.depths?.filter)}</dd>
+      <dt>глубина дрейфа</dt><dd>{fmt(mod?.depths?.drift)}</dd>
       <dt>фильтр клавиш</dt><dd>{fmt(frame?.targets.keysHz, 0)} Гц</dd>
       <dt>пространство</dt><dd>{fmt(frame?.targets.space)}</dd>
     </dl>

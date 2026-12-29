@@ -37,7 +37,7 @@ const follow=manual.tick(2*phraseTicks);
 assert.equal(follow.profile.serial, altered.profile.serial,"manual character persists");
 assert.equal(follow.phraseIndex,(altered.phraseIndex+1)%8);
 
-const auto = createPerformance(8, random, {auto:true});
+const auto = createPerformance(8, random, {auto:true,live:{autoRhythm:true}});
 const af=[];
 for(let i=0;i<5*phraseTicks;i++){
   const f=auto.tick(i);
@@ -54,6 +54,33 @@ assert.equal(last.mod.amount,0);
 assert.equal(last.mod.panOffset,0);
 assert.equal(last.mod.filterRatio,1);
 assert.equal(last.mod.spaceOffset,0);
+
+// Random makes a fresh draw only on request; Auto follows an authored clock.
+let draws = 0;
+const controlled = createPerformance(8, () => [0.12, 0.91][draws++], {auto:true});
+const reference = createPerformance(8, () => { throw Error("Auto must not draw"); }, {auto:true});
+for(let i=0;i<phraseTicks;i++) assert.deepEqual(controlled.tick(i).mod,reference.tick(i).mod);
+assert.equal(draws,0);
+controlled.randomize();
+assert.equal(draws,1);
+controlled.randomize();
+assert.equal(draws,1,"A queued request must not be redrawn");
+const randomOne=controlled.tick(phraseTicks);
+assert.equal(randomOne.wasRandom,true);
+assert.deepEqual(randomOne.mod,reference.tick(phraseTicks).mod);
+controlled.randomize();
+assert.equal(draws,2);
+const randomTwo=controlled.tick(2*phraseTicks);
+assert.notEqual(randomOne.seed,randomTwo.seed);
+assert.deepEqual(randomTwo.mod,reference.tick(2*phraseTicks).mod);
+assert.equal(reference.tick(3*phraseTicks).profileIndex,0,"Auto does not randomize sequences by default");
+const scheduledA=createPerformance(8,()=>0.1,{auto:true,live:{autoRhythm:true}});
+const scheduledB=createPerformance(8,()=>0.9,{auto:true,live:{autoRhythm:true}});
+for(let i=0;i<5*phraseTicks;i++) {
+  const a=scheduledA.tick(i), b=scheduledB.tick(i);
+  assert.deepEqual(a.profile,b.profile);
+  assert.deepEqual(a.mod,b.mod);
+}
 
 const conductor=createConductor({parts:0, exterior:false});
 let inside=conductor.compute(64);
@@ -126,4 +153,4 @@ assert.equal(restored.length,1);
 assert.equal(restored[0].part,0);
 assert.equal(restored[0].controls.pan,1);
 assert.notEqual(restored[0].label," ");
-console.log("PASS: 4-phase conductor, 8-phrase form, live distance/density, quantized Random, held Auto, deterministic modulation, 120 sample plans, 20 takes, bounds and restore");
+console.log("PASS: 4-phase conductor, 8-phrase form, live distance/density, quantized Random, independent Random draws, scheduled Auto and optional deterministic Sample & Hold, 120 sample plans, 20 takes, bounds and restore");

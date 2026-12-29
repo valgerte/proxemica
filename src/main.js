@@ -2,6 +2,9 @@ import { createElement } from "react";
 import { createRoot } from "react-dom/client";
 import SampleList from "./SampleList.jsx";
 import DebugPanel from "./DebugPanel.jsx";
+import PerformancePanel from "./PerformancePanel.jsx";
+import { defaultLiveSettings, loadLiveSettings, saveLiveSettings, normalizeLiveSettings, togglePatternStep, TRACK_IDS } from "./live-settings.js";
+import { generateProfile } from "./performance.js";
 import { World, PARTS } from "./scene.js";
 import { SoundEngine } from "./audio.js";
 import { createComposition } from "./composition.js";
@@ -25,11 +28,16 @@ let playbackRequest = 0;
 let autoEnabled = false;
 let randomPending = false;
 const deleting = new Set();
-const channelMutes = { keys: false, string: false, breath: false, mineral: false, samples: false };
+const channelMutes = Object.fromEntries(TRACK_IDS.map((id) => [id, false]));
+let liveSettings;
+try { liveSettings = loadLiveSettings(window.localStorage); }
+catch { liveSettings = defaultLiveSettings(); }
+const generatedFallback = generateProfile(0, 0, 0.35, false);
 
 const engine = new SoundEngine();
 const sampleRoot = createRoot($("samples"));
 const debugRoot = createRoot($("debugPanel"));
+const performanceRoot = createRoot($("performancePanel"));
 let world;
 const notify = (text) => {
   $("notice").textContent = text;
@@ -74,9 +82,10 @@ async function play() {
   try {
     await engine.ready();
     if (request !== playbackRequest) return;
+    engine.setSamplesTrim(liveSettings.trims.samples);
     engine.beginScore();
     composition = createComposition(engine.limiter, {
-      auto: autoEnabled, randomPending, exterior, parts: occupiedParts().length,
+      auto: autoEnabled, randomPending, exterior, parts: occupiedParts().length, live: liveSettings,
       getSamples: () => samples.filter((sample) => !deleting.has(sample.id) && engine.has(sample.id)),
       onVariation: () => { randomPending = false; syncTransport(); },
       onSampleStep: (event, frame, time) => engine.playAt(event, frame, time),
@@ -113,6 +122,7 @@ function stopScore() {
   composition = undefined;
   engine.stop();
   syncTransport();
+  renderPerformance();
 }
 
 $("enter").onclick = () => {
@@ -150,6 +160,7 @@ $("view").onclick = () => {
 
 function toggleDebug(force) {
   const next = force ?? $("debugPanel").classList.contains("hidden");
+  if (next) togglePerformance(false);
   $("debugPanel").classList.toggle("hidden", !next);
   if (next) renderDebug();
 }
@@ -160,16 +171,64 @@ function renderDebug() {
   debugRoot.render(createElement(DebugPanel, {
     snapshot: { ...snapshot, levels, muted: channelMutes },
     onClose: () => toggleDebug(false),
-    onMute: (id, value) => {
-      channelMutes[id] = value;
-      if (id === "samples") engine.muteSamples(value);
-      else composition?.mute(id, value);
-      renderDebug();
-    },
+    onMute: setChannelMute,
     playing: Boolean(composition), loading: starting, auto: autoEnabled, pending: randomPending,
     total: samples.length, parts: occupiedParts().length, exterior, capture: capture.state,
   }));
 }
+
+function setChannelMute(id, value) {
+  if (!TRACK_IDS.includes(id)) return;
+  channelMutes[id] = Boolean(value);
+  if (id === "samples") engine.muteSamples(value);
+  else composition?.mute(id, value);
+  renderDebug();
+  renderPerformance();
+}
+
+function setLiveSettings(next) {
+  liveSettings = normalizeLiveSettings(next);
+  composition?.setLiveSettings(liveSettings);
+  engine.setSamplesTrim(liveSettings.trims.samples);
+  try { saveLiveSettings(window.localStorage, liveSettings); } catch { /* session controls still work */ }
+  renderPerformance();
+}
+function resetLiveSettings() {
+  setLiveSettings(defaultLiveSettings());
+  for (const id of TRACK_IDS) setChannelMute(id, false);
+}
+function togglePerformance(force) {
+  const panel = $("performancePanel");
+  const next = force ?? panel.classList.contains("hidden");
+  panel.classList.toggle("hidden", !next);
+  $("openPerformance").setAttribute("aria-expanded", String(next));
+  if (next) {
+    toggleDebug(false);
+    $("library").classList.add("hidden");
+    $("editor").classList.add("hidden");
+    renderPerformance();
+  }
+}
+function renderPerformance() {
+  if ($("performancePanel").classList.contains("hidden")) return;
+  const frame = composition?.snapshot().frame ?? null;
+  performanceRoot.render(createElement(PerformancePanel, {
+    settings: liveSettings, frame, generatedFallback, playing: Boolean(composition),
+    mutes: channelMutes, onClose: () => togglePerformance(false),
+    onPatternStep: (id, step, base) => setLiveSettings({
+      ...liveSettings, patterns: { ...liveSettings.patterns, [id]: togglePatternStep(liveSettings.patterns[id], base, step) },
+    }),
+    onPatternReset: (id) => setLiveSettings({
+      ...liveSettings, patterns: { ...liveSettings.patterns, [id]: null },
+    }),
+    onSetting: (id, value) => setLiveSettings({ ...liveSettings, [id]: value }),
+    onDepth: (id, value) => setLiveSettings({ ...liveSettings, depths: { ...liveSettings.depths, [id]: value } }),
+    onTrim: (id, value) => setLiveSettings({ ...liveSettings, trims: { ...liveSettings.trims, [id]: value } }),
+    onMute: setChannelMute, onResetAll: resetLiveSettings,
+  }));
+}
+$("openPerformance").onclick = () => togglePerformance();
+
 window.addEventListener("keydown", (event) => {
   if (event.repeat || event.metaKey || event.ctrlKey || event.altKey || !entered) return;
   if (document.querySelector("dialog[open]") || (event.target instanceof HTMLElement &&
@@ -177,6 +236,15 @@ window.addEventListener("keydown", (event) => {
   if (event.code === "KeyR") { event.preventDefault(); queueRandom(); }
   if (event.code === "KeyA") { event.preventDefault(); toggleAuto(); }
   if (event.code === "KeyD") { event.preventDefault(); toggleDebug(); }
+  if (event.code === "KeyS") { event.preventDefault(); togglePerformance(); }
+  if (/^Digit[1-5]$/.test(event.code)) {
+    event.preventDefault();
+    const id = TRACK_IDS[Number(event.code.at(-1)) - 1];
+    setChannelMute(id, !channelMutes[id]);
+  }
+  if (event.code === "Escape" && !$("performancePanel").classList.contains("hidden")) {
+    event.preventDefault(); togglePerformance(false);
+  }
   if (event.code === "Escape" && !$("debugPanel").classList.contains("hidden")) {
     event.preventDefault(); toggleDebug(false);
   }
@@ -184,6 +252,7 @@ window.addEventListener("keydown", (event) => {
 
 const narrowLayout = () => matchMedia("(max-width: 800px)").matches;
 $("openLibrary").onclick = () => {
+  togglePerformance(false);
   if (narrowLayout() && !$("editor").classList.contains("hidden")) {
     $("editor").classList.add("hidden");
     $("library").classList.remove("hidden");
@@ -208,6 +277,7 @@ function render() {
   $("count").textContent = String(samples.length).padStart(2, "0");
   renderSamples();
   renderDebug();
+  renderPerformance();
 }
 
 async function deleteSample(sample) {
@@ -243,6 +313,7 @@ function persist(sample) {
 }
 function select(sample) {
   if (deleting.has(sample.id) || !samples.includes(sample)) return;
+  togglePerformance(false);
   selected = sample;
   if (narrowLayout()) $("library").classList.add("hidden");
   $("editor").classList.remove("hidden");
@@ -405,7 +476,7 @@ try {
   $("enter").disabled = false;
 }
 const sampleTimer = setInterval(renderSamples, 600);
-const debugTimer = setInterval(renderDebug, 150);
+const debugTimer = setInterval(() => { renderDebug(); renderPerformance(); }, 150);
 window.addEventListener("pagehide", (event) => {
   if (world) cancelAnimationFrame(world.frame);
   capture.cancel();

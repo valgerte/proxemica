@@ -1,6 +1,7 @@
 import { clamp, ease, mix } from "./modulation.js";
+import { STEP_COUNT } from "./live-settings.js";
 
-export const PULSES_PER_PHRASE = 16;
+export const PULSES_PER_PHRASE = STEP_COUNT;
 export const PULSE_SECONDS = 0.6;
 export const CONTROL_DIVISION = 6;
 export const CONTROL_SECONDS = PULSE_SECONDS / CONTROL_DIVISION;
@@ -31,22 +32,27 @@ export function formAt(pulse) {
 export function createConductor(context = {}) {
   let targetDistance = context.exterior ? 1 : 0;
   let targetParts = clamp((context.parts || 0) / 9);
+  let densityTarget = Number.isFinite(context.density) ? clamp(context.density) : 0.5;
+  let densityControl = densityTarget;
   let distance = targetDistance;
   let occupancy = targetParts;
   return {
-    setContext({ exterior, parts } = {}) {
+    setContext({ exterior, parts, density } = {}) {
       if (exterior !== undefined) targetDistance = exterior ? 1 : 0;
       if (Number.isFinite(parts)) targetParts = clamp(parts / 9);
+      if (Number.isFinite(density)) densityTarget = clamp(density);
     },
     compute(pulse) {
       distance = mix(distance, targetDistance, 0.055);
       occupancy = mix(occupancy, targetParts, 0.055);
+      densityControl = mix(densityControl, densityTarget, 0.08);
       const form = formAt(pulse);
       const energy = clamp(form.arc * 0.78 + occupancy * 0.16 + (1 - distance) * 0.06);
       return {
         ...form, energy, distance, occupancy,
         // Perspective affects timbre and presence; only saved records affect architecture.
-        density: clamp(0.18 + energy * 0.70 + occupancy * 0.12),
+        density: clamp(0.18 + energy * 0.70 + occupancy * 0.12 + (densityControl - 0.5) * 0.8),
+        densityControl,
         brightness: mix(1.12, 0.62, distance) * mix(0.84, 1.15, energy),
         space: clamp(0.22 + distance * 0.40 + (1 - energy) * 0.12),
         levels: {
