@@ -89,30 +89,34 @@ export default function PerformancePanel({
         </div>
       ) : (
         <div id="live-expression">
-          <h3>дирижёр</h3>
-          <ControlRange label="Плотность" value={settings.density} format={percent}
-            onChange={(value) => onSetting("density", value)} />
-          <h3>модуляторы</h3>
-          <p className="live-hint">Глубина каждого сигнала при включённом Auto.</p>
-          <ControlRange label="LFO панорамы" value={settings.depths.pan} format={percent}
-            onChange={(value) => onDepth("pan", value)} />
-          <ControlRange label="LFO фильтра" value={settings.depths.filter} format={percent}
-            onChange={(value) => onDepth("filter", value)} />
-          <ControlRange label="Плавный дрейф" value={settings.depths.drift} format={percent}
-            onChange={(value) => onDepth("drift", value)} />
-          <label className="live-checkbox"><input type="checkbox" checked={settings.autoRhythm}
-            onChange={(event) => onSetting("autoRhythm", event.currentTarget.checked)} />
-            вариации Sample &amp; Hold</label>
-          <h3>микшер · 1–5</h3>
-          {TRACK_IDS.map((id) => (
-            <div className="live-mix-row" key={id}>
-              <ControlRange label={`Уровень: ${TRACK_LABELS[id]}`} value={settings.trims[id]}
-                min={-24} max={0} step={1} format={(value) => `${value} дБ`}
-                onChange={(value) => onTrim(id, value)} />
-              <button type="button" aria-pressed={mutes[id]} onClick={() => onMute(id, !mutes[id])}
-                aria-label={`мьют: ${TRACK_LABELS[id]}`}>M</button>
-            </div>
-          ))}
+          <section className="live-expression-group">
+            <h3>дирижёр</h3>
+            <ControlRange label="Плотность" value={settings.density} format={percent}
+              onChange={(value) => onSetting("density", value)} />
+            <h3>модуляторы</h3>
+            <p className="live-hint">Глубина каждого сигнала при включённом Auto.</p>
+            <ControlRange label="LFO панорамы" value={settings.depths.pan} format={percent}
+              onChange={(value) => onDepth("pan", value)} />
+            <ControlRange label="LFO фильтра" value={settings.depths.filter} format={percent}
+              onChange={(value) => onDepth("filter", value)} />
+            <ControlRange label="Плавный дрейф" value={settings.depths.drift} format={percent}
+              onChange={(value) => onDepth("drift", value)} />
+            <label className="live-checkbox"><input type="checkbox" checked={settings.autoRhythm}
+              onChange={(event) => onSetting("autoRhythm", event.currentTarget.checked)} />
+              вариации Sample &amp; Hold</label>
+          </section>
+          <section className="live-expression-group">
+            <h3>микшер · 1–5</h3>
+            {TRACK_IDS.map((id) => (
+              <div className="live-mix-row" key={id}>
+                <ControlRange label={`Уровень: ${TRACK_LABELS[id]}`} value={settings.trims[id]}
+                  min={-24} max={0} step={1} format={(value) => `${value} дБ`}
+                  onChange={(value) => onTrim(id, value)} />
+                <button type="button" aria-pressed={mutes[id]} onClick={() => onMute(id, !mutes[id])}
+                  aria-label={`мьют: ${TRACK_LABELS[id]}`}>M</button>
+              </div>
+            ))}
+          </section>
         </div>
       )}
       <button type="button" className="live-reset-all" onClick={onResetAll}>сбросить настройки исполнения</button>

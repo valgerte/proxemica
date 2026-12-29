@@ -166,3 +166,10 @@ header nav button {
   .live-grid { grid-template-columns:repeat(8,minmax(0,1fr)); }
   .live-grid button,.live-sample-grid span { height:34px; }
 }
+/* Side by side at desktop width, with a touch-friendly stack on phones. */
+#live-expression { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px; align-items:start; }
+.live-expression-group { min-width:0; }
+#live-expression .live-expression-group > h3:first-child { margin-top:5px; }
+.live-row[data-pending=true] .live-grid button[data-sounding=true][aria-pressed=false] { box-shadow:inset 0 -3px 0 #9e505f80; }
+.live-row[data-pending=true] .live-grid button[aria-pressed=true]:not([data-sounding=true]) { box-shadow:inset 0 -3px 0 #fff5eeaa; }
+@media(max-width:600px) { #live-expression { grid-template-columns:1fr; gap:4px; } }
