@@ -37,7 +37,7 @@ try { liveSettings = loadLiveSettings(window.localStorage); }
 catch { liveSettings = defaultLiveSettings(); }
 const generatedFallback = generateProfile(0, 0, 0.35, false);
 
-const engine = new SoundEngine();
+let engine;
 const sampleRoot = createRoot($("samples"));
 const performanceRoot = createRoot($("performancePanel"));
 let world;
@@ -46,14 +46,18 @@ const notify = (text) => {
   clearTimeout(notify.timer);
   notify.timer = setTimeout(() => ($("notice").textContent = ""), 6500);
 };
-try {
-  world = new World($("world"), (part) => {
-    const sample = samples.find((item) => item.part === part);
-    if (sample) { toggleTrace(sample); select(sample); }
-  });
-} catch (error) {
-  $("webglFallback").hidden = false;
-  console.warn("WebGL unavailable", error.message);
+function initWorld() {
+  if(world) return;
+  try {
+    world = new World($("world"), (part) => {
+      const sample = samples.find(item => item.part === part);
+      if(sample) { toggleTrace(sample); select(sample); }
+    });
+    world.enter();
+  } catch (error) {
+    $("webglFallback").hidden = false;
+    console.warn("WebGL unavailable", error.message);
+  }
 }
 
 const occupiedParts = () => [...new Set(samples.map((sample) => sample.part))];
@@ -86,12 +90,12 @@ async function clearSession() {
   try {
     capture.cancel(); clearPreview(); stopScore(false);
     await db.clear();
-    for (const sample of samples) engine.delete(sample.id);
+    for (const sample of samples) engine?.delete(sample.id);
     samples = []; selected = null; scope = "global"; exterior = false;
     globalAuto = globalPending = repeat = false;
     session.clear(); liveSettings = defaultLiveSettings();
     for (const id of TRACK_IDS) channelMutes[id] = false;
-    engine.setMaster(liveSettings.master);
+    engine?.setMaster(liveSettings.master);
     world?.wide(false);
     $("editor").classList.add("hidden"); $("library").classList.add("hidden");
     syncScene(); syncTransport(); render();
@@ -161,7 +165,7 @@ function stopScore(check = true) {
   starting = false;
   composition?.stop();
   composition = undefined;
-  engine.stop();
+  engine?.stop();
   syncTransport();
   renderPerformance();
   if (check && samples.length) void checkSession();
@@ -171,12 +175,13 @@ $("enter").onclick = async () => {
   if (entered || expiring) return;
   $("enter").disabled = true;
   try {
+    engine ??= new SoundEngine();
     await engine.ready();
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     stream.getTracks().forEach(track => track.stop());
     if (session.expired) { await checkSession({force:true}); session.restart(); }
     else session.touch();
-    entered = true; world?.enter(); syncScene();
+    entered = true; initWorld(); syncScene();
     $("intro").classList.add("hidden"); $("dock").classList.remove("hidden");
     await play();
   } catch { notify("Нужен доступ к микрофону. Нажми ещё раз, чтобы повторить."); }
@@ -550,7 +555,7 @@ window.addEventListener("pagehide", (event) => {
     // thousands of GPU resources or dispose granular clocks during navigation.
     // The document owns these resources; the browser reclaims them on teardown.
     clearInterval(sampleTimer); clearInterval(debugTimer); clearInterval(expiryTimer);
-    engine.closeForNavigation();
+    engine?.closeForNavigation();
     if (previewURL) URL.revokeObjectURL(previewURL);
   }
 });
