@@ -25,6 +25,17 @@ jobs:
           python-version: '3.12'
       - run: pip install 'playwright==1.62.0'
       - run: python -m playwright install --with-deps chromium
+      - run: node --experimental-test-module-mocks tests/audio-engine-contract.mjs
+      - name: Offline stereo audio verification
+        run: |
+          npm run dev -- --port 5173 > /tmp/proxemica-vite.log 2>&1 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          for i in {1..30}; do
+            if curl -fsS http://127.0.0.1:5173/tests/audio-runtime.html >/dev/null; then break; fi
+            sleep 1
+          done
+          python -u tests/audio-runtime.py
       - run: python -u tests/browser.py
       - name: Save actual browser screenshots
         if: always()

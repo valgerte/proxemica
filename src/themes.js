@@ -13,14 +13,27 @@ export function presetSettings(current,id){
   const effectsOn={filterOn:true,delayOn:true,reverbOn:true};
   return {...current,...s,preset:id,master:{...current.master,...effectsOn,...s.master},trims:{keys:0,string:0,breath:0,mineral:0,samples:current.trims?.samples??0,...s.trims}};
 }
-export function shapeProfile(profile,preset,length){
+export function shapeProfile(profile,preset,length,automation=0){
   const state=stateFor(preset);
   const out={...profile,velocity:state.character.velocity};
-  if(state.rows){
-    for(const [field,slots] of Object.entries(state.rows)){
-      out[field]=[...new Set(slots.map(step=>(step+(profile.serial?profile.shift:0))%length))].sort((a,b)=>a-b);
+  const scale=slots=>[...new Set(slots.map(step=>Math.min(length-1,Math.floor(step*length/16))))].sort((a,b)=>a-b);
+  for(const field of ["keys","strings","breaths","mineral"]){
+    const original=state.rows?.[field]??profile[field];
+    const shifted=state.rows&&profile.serial?original.map(step=>(step+profile.shift)%16):original;
+    let row=scale(shifted);
+    // Auto makes fixed preset patterns develop too; the base is restored at
+    // the next cycle after disabling Auto. Never fill deliberately silent
+    // preset rows, and never modify a user's manual row (applied afterwards).
+    if(automation>.25&&row.length){
+      const density=profile.rhythmDensity;
+      if(density<.35&&row.length>1)row=row.filter((_,i)=>i%2===0);
+      if(density>.60&&field!=="breaths"){
+        for(const candidate of scale(profile[field]))if(!row.includes(candidate)&&row.length<5)row.push(candidate);
+      }
     }
+    out[field]=row.sort((a,b)=>a-b);
   }
+  // Normalize recorded-trace locations to the same grid at the planner.
   return out;
 }
 
@@ -35,13 +48,19 @@ export const TRACE_THEMES=[
   {name:"Колонны",root:62,intervals:[0,7,3,0],timing:[0,.20,.55,.80],wave:"sine"},
   {name:"Скульптуры",root:65,intervals:[0,4,7,11],timing:[0,.18,.39,.70],wave:"triangle"},
 ];
-export function traceMotif(part,sequence={},shift=0,seconds=1.2){
+export function traceMotif(part,sequence={},shift=0,seconds=1.2,chord=null){
   const theme=TRACE_THEMES[part]??TRACE_THEMES[0];
   const span=Math.min(1.65,Math.max(.15,seconds));
   const legal=[0,2,4,5,7,9,11];
   return theme.intervals.map((offset,i)=>{
     const midi=theme.root+offset+(sequence.note??0)+(sequence.octave??0)*12;
-    const aligned=legal.includes((midi%12+12)%12)?midi:midi-1;
+    let aligned=legal.includes((midi%12+12)%12)?midi:midi-1;
+    // Keep the contour, but anchor prominent notes to the current chord.
+    if(chord?.length&&(i===0||i===theme.intervals.length-1)){
+      const classes=new Set(chord.map(n=>(n%12+12)%12));
+      const nearest=[0,1,-1,2,-2,3,-3].find(delta=>classes.has((aligned+delta+120)%12));
+      aligned+=nearest??0;
+    }
     const onset=span*theme.timing[i];
     const end=span*(theme.timing[i+1]??.98);
     return {midi:aligned+shift,onset,duration:Math.max(.025,(end-onset)*.75),velocity:i===0?.68:.53};

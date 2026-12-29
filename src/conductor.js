@@ -42,12 +42,12 @@ export function createConductor(context = {}) {
       if (Number.isFinite(parts)) targetParts = clamp(parts / 6);
       if (Number.isFinite(density)) densityTarget = clamp(density);
     },
-    compute(pulse) {
+    compute(pulse, automation = 1, formPosition = pulse) {
       distance = mix(distance, targetDistance, 0.055);
       occupancy = mix(occupancy, targetParts, 0.055);
       densityControl = mix(densityControl, densityTarget, 0.08);
-      const form = formAt(pulse);
-      const energy = clamp(form.arc * 0.78 + occupancy * 0.16 + (1 - distance) * 0.06);
+      const form = formAt(formPosition);
+      const energy = clamp(mix(0.42, form.arc, automation) * 0.78 + occupancy * 0.16 + (1 - distance) * 0.06);
       return {
         ...form, energy, distance, occupancy,
         // Perspective affects timbre and presence; only saved records affect architecture.
@@ -56,11 +56,11 @@ export function createConductor(context = {}) {
         brightness: mix(1.12, 0.62, distance) * mix(0.84, 1.15, energy),
         space: clamp(0.22 + distance * 0.40 + (1 - energy) * 0.12),
         levels: {
-          keys: -4 + energy * 3 - distance * 4,
-          string: -9 + energy * 6 - distance * 3,
-          breath: -12 + energy * 9 - distance * 3,
-          mineral: -14 + energy * 7 - distance * 2,
-          samples: -2 - distance * 4,
+          keys: -5 + energy * 5 - distance * 4,
+          string: -6 + energy * 5 - distance * 3,
+          breath: -10 + energy * 10 - distance * 3,
+          mineral: -11 + energy * 11 - distance * 3,
+          samples: 0 - distance * 2,
         },
       };
     },
