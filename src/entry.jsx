@@ -2,6 +2,14 @@ import React from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import App from "./App.jsx";
+import "@fontsource/geologica/cyrillic-400.css";
+import "@fontsource/geologica/latin-400.css";
+import "@fontsource/golos-text/cyrillic-400.css";
+import "@fontsource/golos-text/latin-400.css";
+import "@fontsource/golos-text/cyrillic-500.css";
+import "@fontsource/golos-text/latin-500.css";
+import "@fontsource/golos-text/cyrillic-700.css";
+import "@fontsource/golos-text/latin-700.css";
 import "./style.css";
 
 const root = createRoot(document.getElementById("root"));
