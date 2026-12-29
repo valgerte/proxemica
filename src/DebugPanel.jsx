@@ -21,7 +21,7 @@ export default function DebugPanel({ snapshot, onClose, onMute, playing, loading
     <p id="debug-status">{playing ? "воспроизведение" : loading ? "запуск" : "остановлено"} · авто {auto ? "вкл" : "выкл"} · рандом {pending ? "в очереди" : "готов"} · запись {capture}</p>
     <dl className="debug-meta">
       <dt>форма</dt><dd id="debug-phase">{form?.phase.name ?? "—"}</dd>
-      <dt>фраза / шаг</dt><dd id="debug-position">{frame ? `${frame.phraseNumber + 1} / ${frame.step + 1}` : "—"}</dd>
+      <dt>секвенция / шаг</dt><dd id="debug-position">{frame ? `${frame.phraseNumber + 1} / ${frame.step + 1}` : "—"}</dd>
       <dt>энергия / плотность</dt><dd id="debug-energy">{fmt(form?.energy)} / {fmt(form?.density)}</dd>
       <dt>дистанция</dt><dd id="debug-distance">{exterior ? "снаружи" : "внутри"} · {fmt(form?.distance)}</dd>
       <dt>следы / части</dt><dd id="debug-parts">{total} / {parts}</dd>
@@ -29,7 +29,7 @@ export default function DebugPanel({ snapshot, onClose, onMute, playing, loading
       <dt>seed</dt><dd>{frame?.seed ?? "—"}</dd>
     </dl>
     <progress aria-label="Ход музыкального цикла" max={1} value={form?.progress || 0} />
-    <h3>секвенсор · 16 импульсов</h3>
+    <h3>секвенсор · 16 шагов</h3>
     {Object.keys(names).map((id) => <StepRow key={id} label={names[id]} active={frame?.step}
       steps={id === "samples" ? frame?.plan.map((event) => event.step) : p?.[PROFILE_FIELDS[id]]} />)}
     <h3>модуляция</h3>

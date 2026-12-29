@@ -15,7 +15,7 @@ export function SequenceRow({ id, generated, sounding, desired, applied, active,
       <div className="live-row-head">
         <span>{title}</span>
         <span className="live-row-state" aria-live="polite">
-          {waiting ? "со следующей фразы" : desired === null ? "генерация" : "вручную"}
+          {waiting ? "с шага 1 следующей секвенции" : desired === null ? "генерация" : "вручную"}
         </span>
         <button type="button" className="live-reset-row" disabled={desired === null}
           aria-label={`вернуть генерацию: ${title}`} onClick={onReset}>↺</button>
@@ -68,10 +68,10 @@ export default function PerformancePanel({
       {tab === "sequence" ? (
         <div id="live-sequence">
           <div className="live-position">
-            <span>{frame ? `фраза ${frame.phraseNumber + 1} · шаг ${frame.step + 1}/16` : "остановлено"}</span>
+            <span>{frame ? `секвенция ${frame.phraseNumber + 1} · шаг ${frame.step + 1}/16` : "остановлено"}</span>
             <span>до 8 шагов на голос</span>
           </div>
-          <p className="live-hint">Нажми на шаг, чтобы добавить или убрать событие со следующей фразы. ↺ возвращает генерацию. Ручные ряды сохраняются при Random и Auto.</p>
+          <p className="live-hint">Выбери шаги. Изменения вступят с первого шага следующей секвенции. ↺ возвращает генерацию. Ручные ряды сохраняются при Random и Auto.</p>
           {VOICE_IDS.map((id) => <SequenceRow key={id} id={id}
             generated={generated[PROFILE_FIELDS[id]]}
             sounding={frame?.profile[PROFILE_FIELDS[id]]}
@@ -103,7 +103,7 @@ export default function PerformancePanel({
               onChange={(value) => onDepth("drift", value)} />
             <label className="live-checkbox"><input type="checkbox" checked={settings.autoRhythm}
               onChange={(event) => onSetting("autoRhythm", event.currentTarget.checked)} />
-              Sample &amp; Hold · смена ритма каждые 2 фразы</label>
+              Sample &amp; Hold · смена ритма каждые 2 секвенции</label>
           </section>
           <section className="live-expression-group">
             <h3>микшер · 1–5</h3>

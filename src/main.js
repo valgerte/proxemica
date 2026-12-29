@@ -140,7 +140,7 @@ function queueRandom() {
   randomPending = true;
   composition?.randomize();
   syncTransport();
-  notify(composition ? "вариация со следующей фразы" : "вариация при запуске");
+  notify(composition ? "вариация с первого шага следующей секвенции" : "вариация при запуске");
 }
 function toggleAuto() {
   autoEnabled = !autoEnabled;
@@ -451,7 +451,7 @@ $("save").onclick = async () => {
     select(sample);
     try {
       await engine.add(sample, buffer);
-      notify("звук сохранён · войдёт в следующую фразу");
+      notify("звук сохранён · вступит в следующей секвенции");
     } catch (error) {
       console.warn("saved voice unavailable", error.message);
       notify("звук сохранён, но сейчас не воспроизводится");

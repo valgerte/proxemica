@@ -92,7 +92,7 @@ def run(url, sample_file):
             expect(row).to_have_attribute("data-sounding",sounding)
             page.get_by_role("button",name="звук",exact=True).click()
             assert page.locator("#live-expression").evaluate("(e) => getComputedStyle(e).gridTemplateColumns.split(' ').length === 2")
-            hold = page.get_by_role("checkbox",name="Sample & Hold · смена ритма каждые 2 фразы")
+            hold = page.get_by_role("checkbox",name="Sample & Hold · смена ритма каждые 2 секвенции")
             expect(hold).not_to_be_checked()
             hold.check()
             expect(hold).to_be_checked()
