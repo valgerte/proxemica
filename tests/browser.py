@@ -269,7 +269,7 @@ def run(url, sample_file):
             assert page.locator("#masterScope").evaluate("e=>e.scrollWidth<=e.clientWidth+1")
             page.locator("#randomScore").click()
             expect(page.locator("#notice")).not_to_be_empty()
-            assert page.locator("#notice").evaluate("e=>Math.abs(e.getBoundingClientRect().top+e.offsetHeight/2-innerHeight/2)<1")
+            assert page.locator("#notice").evaluate("e=>Math.abs(e.getBoundingClientRect().top-document.querySelector('#topTools').getBoundingClientRect().bottom-10)<1")
             page.screenshot(path=str(screenshots/"04-phone.png"))
             page.locator(".panels button").nth(0).click()
             page.locator(".trace-trigger").nth(5).click()

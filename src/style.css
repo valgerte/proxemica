@@ -87,8 +87,15 @@ details[open] summary{margin-bottom:8px}
 #extras{margin-top:8px}
 .trace-controls{display:flex;gap:16px;flex-wrap:wrap;align-items:center}
 .trace-range{display:flex;justify-content:space-between;flex-wrap:wrap;flex:1;min-width:160px}
-#notice{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);width:max-content;max-width:min(90vw,480px);text-align:center;letter-spacing:-.04em;z-index:1;pointer-events:none}
-#notice:not(:empty),dialog{padding:9px 12px;border:var(--stroke);background:var(--paper)}
+.notice-slot{position:relative;flex:1;min-width:0;pointer-events:none}
+#notice{position:absolute;top:-20px;left:50%;transform:translateX(-50%);width:max-content;max-width:min(100%,480px);text-align:center;letter-spacing:-.04em}
+#notice:not(:empty){display:grid;align-items:center;min-height:40px;padding:5px 10px}
+@media(max-width:940px){
+.notice-slot{position:absolute;inset:calc(100% + 4px) 20px auto}
+#notice{top:0}
+}
+#notice:not(:empty),dialog{border:var(--stroke);background:var(--paper)}
+dialog{padding:9px 12px}
 dialog::backdrop{background:#19191944}
 dialog h2{margin:0 0 12px}
 dialog audio{display:block;width:100%;margin-bottom:12px}
@@ -96,6 +103,7 @@ dialog audio{display:block;width:100%;margin-bottom:12px}
 .entered #dock,.entered .top-tools{animation:controls .3s .8s backwards}
 @media(max-width:800px){
 .topbar{padding:10px}
+.notice-slot{inset:100% 10px auto}
 .entered .brand{width:148px;height:52px;font-size:21px;left:10px;top:10px;border-width:4px}
 .top-tools{margin-left:0;gap:8px;justify-content:flex-end}
 .theme-control{margin-left:150px}

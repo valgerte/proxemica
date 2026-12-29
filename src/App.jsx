@@ -17,6 +17,7 @@ export default function App(){
             <div id="themeChoice"/>
             <small id="themeHint"></small>
           </div>
+          <div className="notice-slot"><div id="notice" role="status" aria-live="polite"></div></div>
           <div className="navigation"><button title="сменить расстояние до здания" id="view">отдалиться</button><button id="finish" title="Завершить исполнение и вернуться к началу" aria-label="Завершить исполнение">завершить</button></div>
         </div>
       </header>
@@ -58,7 +59,6 @@ export default function App(){
             <button type="button" key={name} aria-expanded={panel===name} aria-pressed={panel===name} onClick={()=>show(panel===name?"":name)}>{name}</button>)}</div>
         </div>
       </footer>
-      <div id="notice" role="status" aria-live="polite"></div>
       <dialog id="clearDialog" aria-labelledby="clearTitle">
         <form method="dialog"><p id="clearTitle">удалить все записи и начать заново?</p>
           <div className="dialog-actions"><button value="cancel">отмена</button><button value="clear" className="primary">удалить всё</button></div>
