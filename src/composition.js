@@ -28,10 +28,8 @@ export function createMineralLayer(output) {
     frequency: 2350,
     Q: 0.4,
   }).connect(output);
-  const air = new Tone.Noise({ type: "white", volume: -32, fadeIn: 1.4 })
-    .connect(bed)
-    .start();
-  const pan = new Tone.Panner(0.13).connect(output);
+
+  const pan = new Tone.Panner(0.13).connect(bed);
 
   const modes = [0, -12, -22].map((volume, i) =>
     new Tone.Synth({
@@ -65,7 +63,7 @@ export function createMineralLayer(output) {
       bed.frequency.setTargetAtTime(frequency, time, 0.18);
     },
     dispose() {
-      [air, bed, ...modes, grain, stone, pan].forEach((node) =>
+      [bed, ...modes, grain, stone, pan].forEach((node) =>
         node.dispose(),
       );
     },
@@ -94,7 +92,8 @@ export function createComposition(
     envelope: { attack: 0.055, decay: 1.15, sustain: 0.2, release: 3.2 },
     volume: -4,
   }).connect(pianoFilter);
-  const stringFilter = new Tone.Filter(1650, "lowpass").connect(channels.string.input);
+  const chorus=new Tone.Chorus({frequency:.5,delayTime:3.1,depth:.3,wet:.18}).connect(channels.string.input).start();
+  const stringFilter = new Tone.Filter(1650, "lowpass").connect(chorus);
   const pad = new Tone.PolySynth(Tone.Synth,{oscillator:{type:"sine"},volume:-22,envelope:{attack:.6,decay:1,sustain:.35,release:2}}).connect(stringFilter);
   const guqin = new Tone.PluckSynth({
     attackNoise: 0.55, dampening: 2050, resonance: 0.83, release: 0.9, volume: -8,
@@ -107,13 +106,15 @@ export function createComposition(
   }).connect(fluteFilter);
   const breathFilter = new Tone.Filter({ type: "bandpass", frequency: 1350, Q: 0.65 })
     .connect(channels.breath.input);
+  const air=new Tone.Noise({type:"pink",volume:-38,fadeIn:1.4}).connect(breathFilter).start();
   const breath = new Tone.NoiseSynth({
     noise: { type: "white" }, volume: -28,
     envelope: { attack: 0.22, decay: 0.4, sustain: 0.25, release: 0.32 },
   }).connect(breathFilter);
   const mineral = createMineralLayer(channels.mineral.input);
   const transport = Tone.getTransport();
-  transport.bpm.value = live?.bpm ?? 66;
+  let requestedBpm = live?.bpm ?? 66;
+  transport.bpm.value = requestedBpm;
   transport.position = 0;
   const performance = createPerformance(phrases.length, random, { auto, autoRandom, randomPending, repeat, exterior, parts, live });
   let tick = 0;
@@ -168,7 +169,7 @@ export function createComposition(
       if (profile.keys.includes(step) && permit()) {
         const notes = step === 0 ? [keys[0], keys[2]] : [keys[1]];
         const nextStep = profile.keys.find((s) => s > step) ?? frame.length;
-        const duration = Math.min(1.85, (nextStep - step) * stepSeconds * frame.live.duration - 0.08);
+        const duration = Math.min(1.85 + frame.mod.amount*(frame.mod.drift-.5)*.4, (nextStep - step) * stepSeconds * frame.live.duration - 0.08);
         notes.forEach((note, i) => piano.triggerAttackRelease(Tone.Frequency(note).transpose(shift).toFrequency(), Math.max(.03,duration), time + i * 0.08, velocity * (i ? 0.8 : 1)));
         events.keys += notes.length;
       }
@@ -204,7 +205,13 @@ export function createComposition(
     setAuto: (value) => performance.setAuto(value),
     setAutoRandom: (value) => performance.setAutoRandom(value),
     setContext: (context) => performance.setContext(context),
-    setLiveSettings: (settings) => { performance.setLiveSettings(settings); transport.bpm.rampTo(settings.bpm,.15); },
+    setLiveSettings: (settings) => {
+      performance.setLiveSettings(settings);
+      // TickParam tempo ramps can invalidate the transport tick timeline when
+      // several unrelated UI controls update together. Only write a new BPM
+      // when it really changes, as a single future timestamped event.
+      if(settings.bpm!==requestedBpm){requestedBpm=settings.bpm;transport.bpm.setValueAtTime(requestedBpm,Tone.now()+.05);}
+    },
     setRepeat: value=>performance.setRepeat(value),
     resetVariation: ()=>performance.resetVariation(),
     mute: (id, value) => channels[id]?.mute(value),
@@ -224,7 +231,7 @@ export function createComposition(
       transport.position = 0;
       frames = [];
       mineral.dispose();
-      [piano, pianoFilter, pad, guqin, stringFilter, flute, fluteFilter, breath, breathFilter,
+      [piano, pianoFilter, pad, guqin, stringFilter, chorus, flute, fluteFilter, breath, air, breathFilter,
         echo, reflected, halo, mix].forEach((node) => node.dispose());
       Object.values(channels).forEach((channel) => channel.dispose());
     },

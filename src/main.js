@@ -97,7 +97,7 @@ async function clearSession() {
     syncScene(); syncTransport(); render();
     notify("Сессия истекла. Следы очищены.");
   } catch (error) { notify("Не удалось очистить локальное хранилище."); console.error(error); }
-  finally { expiring = false; }
+  finally { expiring = false; render(); }
 }
 async function checkSession({ force = false } = {}) {
   if (!session.expired) return true;
@@ -109,7 +109,7 @@ function touch() {
   else if (!samples.length && !expiring) session.restart();
 }
 function toggleTrace(sample) {
-  sample.enabled = sample.enabled === false;
+  touch(); sample.enabled = sample.enabled === false;
   engine.setTraceEnabled(sample.id, sample.enabled);
   persist(sample); render();
 }
@@ -343,8 +343,8 @@ const params = [
   ["volume", "Громкость", -36, 0, 1, "дБ"],
   ["pan", "Панорама", -1, 1, 0.05, ""],
   ["rate", "Скорость", 0.25, 2, 0.05, "×"],
-  ["filter", "Срез частот", 100, 18000, 100, "Гц"],
-  ["reverb", "Пространство", 0, 0.8, 0.01, ""],
+  ["filter", "Фильтр", 100, 18000, 100, "Гц"],
+  ["reverb", "Реверберация", 0, 0.8, 0.01, ""],
   ["delay", "Эхо", 0, 0.65, 0.01, ""],
   ["fade", "Затухание", 0.01, 2, 0.01, "с"],
   ["resonance", "Резонанс", 0.2, 8, 0.1, ""],
@@ -353,7 +353,7 @@ const params = [
 ];
 function persist(sample) {
   if (!expiring && !deleting.has(sample.id) && samples.includes(sample))
-    db.put(sample).catch(() => notify("не удалось сохранить настройку"));
+    db.update(sample).catch(() => notify("не удалось сохранить настройку"));
 }
 function select(sample) {
   if (deleting.has(sample.id) || !samples.includes(sample)) return;
@@ -385,7 +385,7 @@ function select(sample) {
     label.append(out, input);
     $("parameters").append(label);
   }
-  for (const [key, title] of [["loop","Повторять запись"],["grain","Гранулярная обработка"],["reverse","Обратное воспроизведение"]]) {
+  for (const [key, title] of [["loop","Повторять запись"],["grain","Гранулярная обработка"],["reverse","Обратное воспроизведение"],["filterOn","Фильтр"],["resonanceOn","Резонанс"],["delayOn","Эхо"],["reverbOn","Реверберация"],["panOn","Панорама"],["pitchOn","Изменение высоты"]]) {
     const label = document.createElement("label"); label.className = "param";
     const input = document.createElement("input"); input.type = "checkbox"; input.checked = sample.controls[key];
     input.onchange = () => { sample.controls[key] = input.checked; engine.update(sample); persist(sample); };

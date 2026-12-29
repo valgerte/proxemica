@@ -21,12 +21,12 @@ class SampleChannel {
     this.delay.wet.value = controls.delay;
   }
   setMix(c, time = Tone.now()) {
-    this.filter.frequency.setTargetAtTime(c.filter, time, 0.09);
-    this.filter.Q.setTargetAtTime(c.resonance??.7,time,.12);
-    this.delay.wet.setTargetAtTime(c.delay, time, 0.12);
-    this.dry.gain.setTargetAtTime(1 - c.reverb, time, 0.12);
-    this.space.gain.setTargetAtTime(c.reverb, time, 0.12);
-    this.pan.pan.setTargetAtTime(c.pan, time, 0.08);
+    this.filter.frequency.setTargetAtTime(c.filterOn===false?18000:c.filter, time, 0.09);
+    this.filter.Q.setTargetAtTime(c.resonanceOn===false?.1:(c.resonance??.7),time,.12);
+    this.delay.wet.setTargetAtTime(c.delayOn===false?0:c.delay, time, 0.12);
+    this.dry.gain.setTargetAtTime(1 - (c.reverbOn===false?0:c.reverb), time, 0.12);
+    this.space.gain.setTargetAtTime(c.reverbOn===false?0:c.reverb, time, 0.12);
+    this.pan.pan.setTargetAtTime(c.panOn===false?0:c.pan, time, 0.08);
     this.volume.volume.setTargetAtTime(c.volume, time, 0.09);
   }
   dispose() {
@@ -160,7 +160,7 @@ export class SoundEngine {
     const voice = this.voices.get(event.id);
     if (!voice || !voice.enabled || !this.scoreRunning) return false;
     const c=voice.controls;
-    const granular = c.grain || c.pitch !== 0;
+    const granular = c.grain || (c.pitchOn!==false && c.pitch !== 0);
     const player = granular ? voice.score.grains : voice.score.player;
     const direction = Boolean(c.reverse);
     if (voice.score.direction !== direction) {
@@ -177,14 +177,17 @@ export class SoundEngine {
     if (window.sourceSeconds <= 0) return false;
     player.playbackRate = voice.controls.rate;
     player.loop = voice.controls.loop;
-    if (granular) { player.detune=c.pitch*100; player.grainSize=.14; }
+    if (granular) { player.detune=(c.pitchOn===false?0:c.pitch)*100; player.grainSize=.14; }
     else { player.fadeIn=window.fade; player.fadeOut=window.fade; }
     voice.score.setMix(sampleMix(c, event, frame, voice.auto), time);
     const offset=Math.min(voice.duration*.8,Math.max(0,voice.duration*c.offset));
     const duration=Math.min(window.sourceSeconds, c.loop?window.sourceSeconds:Math.max(.001,voice.duration-offset));
     player.start(time,offset,granular?duration/c.rate:duration);
     const themeNotes=["C4","E4","G4","A4","D4","F4"];
-    const note=Tone.Frequency(themeNotes[event.part]).transpose((event.seq?.note??0)+(event.seq?.octave??0)*12).toFrequency();
+    const midi=Tone.Frequency(themeNotes[event.part]).toMidi()+(event.seq?.note??0)+(event.seq?.octave??0)*12;
+    const legal=[0,2,4,5,7,9,11];
+    const aligned=legal.includes((midi%12+12)%12)?midi:midi-1;
+    const note=Tone.Frequency(aligned+frame.live.pitch+(frame.profile.noteShift??0),"midi").toFrequency();
     voice.score.theme.triggerAttackRelease(note, Math.min(.55,event.seconds),time,.28);
     this.active.set(event.id, { event, until: time + window.audibleSeconds });
     return true;
@@ -220,9 +223,9 @@ export class SoundEngine {
   }
   setMaster(c) {
     if(!c) return;
-    this.input.frequency.rampTo(c.filter,.12); this.input.Q.rampTo(c.resonance,.12);
-    this.masterPan.pan.rampTo(c.pan,.12); this.masterDelay.wet.rampTo(c.delay,.12);
-    this.masterReverb.wet.rampTo(c.reverb,.12); this.master.volume.rampTo(c.volume,.12);
+    this.input.frequency.rampTo(c.filterOn===false?18000:c.filter,.12); this.input.Q.rampTo(c.resonanceOn===false?.1:c.resonance,.12);
+    this.masterPan.pan.rampTo(c.panOn===false?0:c.pan,.12); this.masterDelay.wet.rampTo(c.delayOn===false?0:c.delay,.12);
+    this.masterReverb.wet.rampTo(c.reverbOn===false?0:c.reverb,.12); this.master.volume.rampTo(c.volume,.12);
   }
   playing(id) { return this.voices.get(id)?.preview.player.state === "started"; }
 

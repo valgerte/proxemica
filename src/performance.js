@@ -74,7 +74,10 @@ export function createPerformance(phraseCount, random = Math.random, context = {
       profileSeed = selectedSeed;
       profileSerial = serial;
     } else {
-      if (!repeat || phraseIndex < 0) phraseIndex = (phraseIndex + 1) % phraseCount;
+      if (!repeat || phraseIndex < 0) {
+        const advance = live.preset==="refraction"?2:live.preset==="echoes"?3:live.preset==="silence"&&phraseNumber%2?0:1;
+        phraseIndex = phraseIndex < 0 ? 0 : (phraseIndex + advance) % phraseCount;
+      }
       if (auto && live.autoRhythm && changedHold) {
         serial++;
         profileSeed = AUTO_SEED ^ Math.floor(mod.hold * 2147483647);
@@ -123,8 +126,9 @@ export function createPerformance(phraseCount, random = Math.random, context = {
       const boundary = onPulse && (phraseNumber < 0 || pulse >= cycleStart + length);
       if (boundary) { phraseNumber++; cycleStart = pulse; length = live.length; }
       const step = pulse - cycleStart;
-      const form = conductor.compute(position);
+      const base = conductor.compute(position);
       const mod = modulation.compute(position);
+      const form = {...base,density:clamp(base.density+mod.amount*(mod.drift-.5)*.24)};
       if (boundary || !variation) variation = next(form, mod, phraseNumber);
       return {
         ...variation, form, mod, live, pulse, step, length, phraseNumber, onPulse, boundary,

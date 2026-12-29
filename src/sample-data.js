@@ -3,7 +3,7 @@ import { clamp } from "./modulation.js";
 
 export const defaults = () => ({
   volume: -12, pan: 0, rate: 1, filter: 12000,
-  reverb: 0.22, delay: 0.08, fade: 0.15, loop: true, resonance: 0.7, pitch: 0, offset: 0, grain: false, reverse: false,
+  reverb: 0.22, delay: 0.08, fade: 0.15, loop: true, resonance: 0.7, pitch: 0, offset: 0, grain: false, reverse: false, filterOn:true, resonanceOn:true, delayOn:true, reverbOn:true, panOn:true, pitchOn:true,
 });
 const RANGES = {
   volume: [-36, 0], pan: [-1, 1], rate: [0.25, 2],
@@ -15,7 +15,7 @@ export function normalizeControls(input) {
     if (typeof input?.[key] === "number" && Number.isFinite(input[key]))
       clean[key] = clamp(input[key], min, max);
   }
-  for (const key of ["loop", "grain", "reverse"]) if (typeof input?.[key] === "boolean") clean[key] = input[key];
+  for (const key of ["loop", "grain", "reverse","filterOn","resonanceOn","delayOn","reverbOn","panOn","pitchOn"]) if (typeof input?.[key] === "boolean") clean[key] = input[key];
   return clean;
 }
 
@@ -49,7 +49,7 @@ export function restoreSamples(records) {
 
 export function normalizeSequence(value = {}) {
   const num = (key, min, max, fallback) => Number.isFinite(value?.[key]) ? clamp(value[key], min, max) : fallback;
-  return { step: num("step", 0, 15, -1), density: num("density", 0, 1, 0.5),
+  return { step: num("step", -1, 15, -1), density: num("density", 0, 1, 0.5),
     probability: num("probability", 0, 1, 1), duration: num("duration", 0.15, 2.4, 1.8),
     note: Math.round(num("note", -12, 12, 0)), octave: Math.round(num("octave", -1, 1, 0)) };
 }

@@ -31,10 +31,10 @@ export function sampleMix(controls, event, frame, auto = false) {
   const drift = auto ? smoothRandom(pulse,17,id)-.5 : 0;
   return {
     volume: clamp(controls.volume+event.gain+frame.form.levels.samples+local*4,-60,0),
-    pan: clamp(controls.pan+(event.part/5-.5)*.36+frame.profile.pan+frame.mod.panOffset+local*.5,-1,1),
-    filter: clamp(controls.filter*frame.form.brightness*frame.profile.brightness*frame.mod.filterRatio*(1+drift*.5),100,18000),
-    delay: clamp(controls.delay+frame.profile.echo*.12+drift*.12,0,.65),
-    reverb: clamp(controls.reverb+frame.form.space*.2+(frame.profile.halo-.3)*.35+frame.mod.spaceOffset+local*.15,0,.8),
-    resonance: controls.resonance??.7,
+    pan: controls.panOn===false?0:clamp(controls.pan+(event.part/5-.5)*.36+frame.profile.pan+frame.mod.panOffset+local*.5,-1,1),
+    filter: controls.filterOn===false?18000:clamp(controls.filter*frame.form.brightness*frame.profile.brightness*frame.mod.filterRatio*(1+drift*.5),100,18000),
+    delay: controls.delayOn===false?0:clamp(controls.delay+frame.profile.echo*.12+drift*.12,0,.65),
+    reverb: controls.reverbOn===false?0:clamp(controls.reverb+frame.form.space*.2+(frame.profile.halo-.3)*.35+frame.mod.spaceOffset+local*.15,0,.8),
+    resonance: controls.resonanceOn===false?.1:(controls.resonance??.7),
   };
 }

@@ -122,6 +122,7 @@ export default function PerformancePanel({
               ["volume","Громкость",-24,0,1],["pan","Панорама",-1,1,.05],["filter","Фильтр",300,18000,100],
               ["resonance","Резонанс",.2,8,.1],["delay","Эхо",0,.5,.01],["reverb","Реверберация",0,.65,.01]
             ].map(([key,label,min,max,step])=><ControlRange key={key} label={label} value={settings.master[key]} min={min} max={max} step={step} format={v=>Number(v.toFixed(2))} onChange={v=>onSetting("master",{...settings.master,[key]:v})}/>)}
+            {Object.entries({filterOn:"Фильтр",resonanceOn:"Резонанс",delayOn:"Эхо",reverbOn:"Реверберация",panOn:"Панорама"}).map(([key,label])=><label key={key} className="live-checkbox"><input type="checkbox" checked={settings.master[key]} onChange={event=>onSetting("master",{...settings.master,[key]:event.target.checked})}/>{label}</label>)}
           </section>
           <section className="live-expression-group">
             <h3>Микшер</h3>

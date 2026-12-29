@@ -40,7 +40,7 @@ def run(url, sample_file):
         page.set_default_timeout(60000)
         expect.set_options(timeout=15000)
         errors = []
-        page.on("pageerror", lambda error: (errors.append(str(error)), print("PAGE ERROR:", error, flush=True)))
+        page.on("pageerror", lambda error: (errors.append(str(error)), print("PAGE ERROR:", getattr(error,"stack",None) or error, flush=True)))
         page.on("console", lambda message: print("CONSOLE", message.type, message.text, flush=True)
                 if message.type in ("error", "warning") else None)
         page.on("dialog", lambda dialog: dialog.accept())
@@ -61,6 +61,11 @@ def run(url, sample_file):
             page.goto(url, wait_until="domcontentloaded", timeout=90000)
             expect(page.locator("#enter")).to_be_enabled()
             expect(page.locator("#webglFallback")).to_be_hidden()
+            page.evaluate("""() => {const real=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+              navigator.mediaDevices.getUserMedia=(options)=>{navigator.mediaDevices.getUserMedia=real;return Promise.reject(new Error("denied"));};}""")
+            page.locator("#enter").click()
+            expect(page.locator("#dock")).to_be_hidden()
+            expect(page.locator("#enter")).to_be_enabled()
             page.locator("#enter").click()
             expect(page.locator("#dock")).to_be_visible()
             expect(page.locator("#playAll")).to_have_attribute("aria-pressed","true")
@@ -83,11 +88,22 @@ def run(url, sample_file):
             expect(page.locator("#record")).to_be_disabled()
             expect(page.locator("#import")).to_be_disabled()
             page.keyboard.press("r")
+            page.locator("#record").evaluate("(e)=>e.onclick()")
             expect(page.locator("#count")).to_have_text("6/6")
             print("PASS six traces, real recording and capacity guard",flush=True)
             page.locator("#autoScore").click()
             expect(page.locator("#autoScore")).to_have_attribute("aria-pressed","true")
             page.locator("#randomScore").click()
+            page.get_by_label("Гранулярная обработка",exact=True).check()
+            page.get_by_label("Обратное воспроизведение",exact=True).check()
+            page.wait_for_function("""async () => {
+              const db=await new Promise((ok,fail)=>{let r=indexedDB.open('proxemica');r.onsuccess=()=>ok(r.result);r.onerror=fail;});
+              const records=await new Promise(ok=>{let r=db.transaction('samples').objectStore('samples').getAll();r.onsuccess=()=>ok(r.result)});
+              db.close();
+              const last=records.find(r=>r.part===5);
+              return last?.auto && last.controls.grain && last.controls.reverse &&
+                records.filter(r=>r.part!==5).every(r=>!r.auto && !r.controls.grain && r.controls.pan===0);
+            }""")
             page.locator("#scope").select_option("global")
             expect(page.locator("#autoScore")).to_have_attribute("aria-pressed","false")
             page.locator("#autoScore").click()
@@ -98,13 +114,18 @@ def run(url, sample_file):
             row.locator('[data-step="2"]').click()
             expect(row).to_have_attribute("data-mode","manual")
             page.get_by_role("button",name="звук",exact=True).click()
-            page.get_by_label("Темп",exact=True).fill("72")
+            page.get_by_role("slider",name="Темп",exact=True).fill("72")
             page.get_by_label("Длина цикла").select_option("8")
             page.get_by_label("Музыкальное состояние").select_option("crystallization")
-            page.get_by_label("Эхо",exact=True).fill(".2")
+            page.locator("#performancePanel").get_by_role("slider",name="Эхо",exact=True).fill(".2")
             page.wait_for_timeout(750)
             page.get_by_role("button",name="секвенсор",exact=True).click()
             expect(row.locator("[data-step]")).to_have_count(8)
+            page.wait_for_function("() => !document.querySelector('#randomScore').hasAttribute('data-pending')",timeout=20000)
+            page.wait_for_function("() => document.querySelector('.live-row[data-track=keys]').dataset.pending==='false'",timeout=20000)
+            page.wait_for_timeout(1500)
+            peak=page.evaluate("""() => Math.max(...window.__audio.map(a=>{let v=new Float32Array(a.fftSize);a.getFloatTimeDomainData(v);return Math.max(...Array.from(v,Math.abs))}))""")
+            assert 0<=peak<1,peak
             page.keyboard.press("Escape")
             page.locator("#view").click()
             page.locator("#playAll").click()
@@ -112,6 +133,8 @@ def run(url, sample_file):
             page.locator("#playAll").click()
             expect(page.locator("#playAll")).to_have_attribute("aria-pressed","true")
             print("PASS scope-specific random/auto, live sequence, tempo, preset, global effects and restart",flush=True)
+            page.keyboard.press("1")
+            page.wait_for_function("""async()=>{let db=await new Promise(ok=>{let r=indexedDB.open('proxemica');r.onsuccess=()=>ok(r.result)});let list=await new Promise(ok=>{let r=db.transaction('samples').objectStore('samples').getAll();r.onsuccess=()=>ok(r.result)});db.close();return list.find(x=>x.part===0)?.enabled===false && list.filter(x=>x.part!==0).every(x=>x.enabled!==false)}""")
             page.keyboard.press("1")
             page.wait_for_timeout(350)
             page.reload(wait_until="domcontentloaded")
