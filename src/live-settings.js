@@ -23,7 +23,7 @@ export function normalizeLiveSettings(value = {}) {
     density: bounded(clean.density, 0, 1, 0.5),
     depths: Object.fromEntries(["pan", "filter", "drift"].map((id) =>
       [id, bounded(clean.depths?.[id], 0, 1, 1)])),
-    autoRhythm: typeof clean.autoRhythm === "boolean" ? clean.autoRhythm : true,
+    autoRhythm: typeof clean.autoRhythm === "boolean" ? clean.autoRhythm : false,
     trims: Object.fromEntries(TRACK_IDS.map((id) => [id, bounded(clean.trims?.[id], -24, 0, 0)])),
     patterns: Object.fromEntries(VOICE_IDS.map((id) => [id, normalizePattern(clean.patterns?.[id])])),
   };

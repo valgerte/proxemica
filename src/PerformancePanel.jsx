@@ -94,7 +94,7 @@ export default function PerformancePanel({
             <ControlRange label="Плотность" value={settings.density} format={percent}
               onChange={(value) => onSetting("density", value)} />
             <h3>модуляторы</h3>
-            <p className="live-hint">Глубина каждого сигнала при включённом Auto.</p>
+            <p className="live-hint">При включённом Auto параметры движутся по заданным кривым.</p>
             <ControlRange label="LFO панорамы" value={settings.depths.pan} format={percent}
               onChange={(value) => onDepth("pan", value)} />
             <ControlRange label="LFO фильтра" value={settings.depths.filter} format={percent}
@@ -103,7 +103,7 @@ export default function PerformancePanel({
               onChange={(value) => onDepth("drift", value)} />
             <label className="live-checkbox"><input type="checkbox" checked={settings.autoRhythm}
               onChange={(event) => onSetting("autoRhythm", event.currentTarget.checked)} />
-              вариации Sample &amp; Hold</label>
+              Sample &amp; Hold · смена ритма каждые 2 фразы</label>
           </section>
           <section className="live-expression-group">
             <h3>микшер · 1–5</h3>

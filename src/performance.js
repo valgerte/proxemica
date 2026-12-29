@@ -8,6 +8,8 @@ export { PULSES_PER_PHRASE, PULSE_SECONDS } from "./conductor.js";
 
 // Authored base grid. Variations maintain the pulse and a reliable downbeat.
 const BASE_SLOTS = [0, 3, 6, 8, 9, 11, 12, 13, 15];
+// An authored automation timeline: independent of the performer's dice draws.
+const AUTO_SEED = 0x5052584d;
 const int = (random, min, max) => min + Math.floor(random() * (max - min + 1));
 
 export function generateProfile(seed, serial, density, varied) {
@@ -43,50 +45,53 @@ export function generateProfile(seed, serial, density, varied) {
 export function createPerformance(phraseCount, random = Math.random, context = {}) {
   if (!Number.isInteger(phraseCount) || phraseCount < 2)
     throw new RangeError("Two or more phrases are required");
-  const seed = Math.floor(clamp(random(), 0, 0.999999999) * 4294967296) >>> 0;
+  const drawSeed = () => Math.floor(clamp(random(), 0, 0.999999999) * 4294967296) >>> 0;
   let live = normalizeLiveSettings(context.live);
   const conductor = createConductor({ ...context, density: live.density });
-  const modulation = createModulation(seed, context.auto, live.depths);
+  const modulation = createModulation(AUTO_SEED, context.auto, live.depths);
   let phraseIndex = -1;
   let auto = Boolean(context.auto);
-  let pending = Boolean(context.randomPending);
+  let pendingSeed = context.randomPending ? drawSeed() : null;
   let serial = 0;
   let currentProfile;
-  let profileSeed = seed;
+  let profileSeed = 0;
+  let profileSerial = 0;
   let lastHoldSlot = -1;
   let phraseCountPlayed = 0;
 
   function next(form, mod, phraseNumber = phraseCountPlayed) {
-    const wasRandom = pending;
+    const wasRandom = pendingSeed !== null;
     const holdSlot = Math.floor(phraseNumber / 2);
     const changedHold = holdSlot !== lastHoldSlot;
     if (wasRandom) {
       // Draw a different harmonic cell, keeping the authored harmonic vocabulary.
-      const offset = 1 + Math.floor(hashUnit(seed, serial + 17) * (phraseCount - 1));
+      const offset = 1 + Math.floor(hashUnit(pendingSeed, serial + 17) * (phraseCount - 1));
       phraseIndex = (Math.max(0, phraseIndex) + offset) % phraseCount;
       serial++;
-      profileSeed = seed ^ Math.imul(serial, 0x85ebca6b);
+      profileSeed = pendingSeed;
+      profileSerial = serial;
     } else {
       phraseIndex = (phraseIndex + 1) % phraseCount;
       if (auto && live.autoRhythm && changedHold) {
         serial++;
-        profileSeed = seed ^ Math.floor(mod.hold * 2147483647);
+        profileSeed = AUTO_SEED ^ Math.floor(mod.hold * 2147483647);
+        profileSerial = holdSlot;
       }
     }
     // The chosen rhythmic character persists until Random or the next held Auto value.
-    const generatedProfile = generateProfile(profileSeed, serial, form.density, (auto && live.autoRhythm) || serial > 0);
+    const generatedProfile = generateProfile(profileSeed, profileSerial, form.density, serial > 0);
     currentProfile = applyPatterns(generatedProfile, live.patterns);
-    pending = false;
+    pendingSeed = null;
     lastHoldSlot = holdSlot;
     phraseCountPlayed = phraseNumber + 1;
     return {
       phraseIndex, profile: currentProfile, generatedProfile, manualPatterns: live.patterns, profileIndex: serial,
-      wasRandom, auto, seed,
+      wasRandom, auto, seed: profileSeed,
     };
   }
   let variation;
   return {
-    randomize() { pending = true; },
+    randomize() { if (pendingSeed === null) pendingSeed = drawSeed(); },
     setAuto(value) {
       auto = Boolean(value);
       modulation.setAuto(auto);
@@ -113,7 +118,7 @@ export function createPerformance(phraseCount, random = Math.random, context = {
       if (boundary || !variation) variation = next(form, mod, phraseNumber);
       return {
         ...variation, form, mod, live, pulse, step, phraseNumber, onPulse, boundary,
-        pending, auto, wasRandom: boundary && variation.wasRandom,
+        pending: pendingSeed !== null, auto, wasRandom: boundary && variation.wasRandom,
       };
     },
   };
