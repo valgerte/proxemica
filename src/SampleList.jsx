@@ -8,12 +8,12 @@ export default function SampleList({samples,selectedId,isPlaying,isSounding,reco
     const state=!sample?(recording&&index===next?"recording":"empty"):isSounding(sample)?"sounding":active?"active":"muted";
     return <div key={index} data-trace={index} data-state={state} data-selected={String(isSelected)} data-hovered={String(hovered===index)} className="trace"
       onPointerEnter={()=>sample&&onHover(index)} onPointerLeave={()=>onHover(null)}>
-      <button type="button" className="trace-trigger" disabled={!sample} aria-label={sample?`${sample.label}: ${active?"выключить":"включить"}`:`Свободная позиция ${index+1}`}
-        aria-pressed={!!active} onClick={()=>{onToggle(sample);onSelect(sample);}}>
+      <button type="button" className="trace-trigger" disabled={!sample} aria-label={sample?`Выбрать ${sample.label}`:`Свободная позиция ${index+1}`}
+        aria-pressed={isSelected} onClick={()=>onSelect(sample)}>
         <span className="trace-index">{String(index+1).padStart(2,"0")}</span>
         <span className="trace-wave" aria-hidden="true"><i/><i/><i/><i/><i/></span>
       </button>
-      {sample?<button type="button" className="trace-label" title={sample.label} aria-label={`Настроить ${sample.label}`} onClick={()=>onSelect(sample)}>{sample.label}</button>:<span className="trace-label" title={part}>{recording&&index===next?"Запись":part}</span>}
+      {sample?<button type="button" className="trace-label" title={active?"Выключить звук":"Включить звук"} aria-label={`${sample.label}: ${active?"выключить":"включить"}`} aria-pressed={!!active} onClick={()=>onToggle(sample)}>{active?"вкл":"выкл"}</button>:<span className="trace-label" title={part}>{recording&&index===next?"Запись":part}</span>}
     </div>;
   });
 }

@@ -100,9 +100,11 @@ input[type=checkbox]{accent-color:var(--ink)}
 .trace-wave i:nth-child(2n){height:13px}.trace-wave i:nth-child(3){height:17px}
 .trace[data-state=empty] .trace-wave,.trace[data-state=muted] .trace-wave{opacity:.27}
 .trace-label{font-size:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center;display:block;width:100%;padding:0 1px;min-height:15px;line-height:15px;color:var(--ink-muted);border-radius:3px}
-button.trace-label{color:var(--ink);min-height:15px}
+button.trace-label{color:var(--ink-muted);min-height:18px;border:1px solid var(--line);font-size:10px}
+button.trace-label[aria-pressed=true]{color:var(--ink);background:var(--hover);border-color:var(--line)}
+button.trace-label[aria-pressed=false]{background:transparent;border-style:dashed}
 .effect-section{justify-content:center}.effect-actions{display:flex;gap:5px;align-items:center;justify-content:space-between;min-width:0;flex-wrap:wrap}
-.effect-actions select{font-size:11px;min-width:120px;flex:1}
+.effect-actions select{font-size:11px;min-width:118px;flex:1}
 .effect-actions button{font-size:12px;padding:5px 9px;border-color:var(--line);flex:1}
 #openEffects[aria-expanded=true],#openPerformance[aria-expanded=true]{background:var(--active);border-color:var(--accent)}
 #randomScore[data-pending]{border-color:var(--accent);background:#f8e2d5}
@@ -164,7 +166,6 @@ dialog audio{width:100%;margin-bottom:16px}
   .effect-actions{width:100%}
   .quick-effects{gap:10px}
   .dock-section{padding:8px 11px}
-  .theme-control span{display:none}
 }
 @media(max-width:680px){
   .topbar{padding:16px 12px}
