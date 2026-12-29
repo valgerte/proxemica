@@ -348,7 +348,7 @@ const params = [
   ["delay", "Эхо", 0, 0.65, 0.01, ""],
   ["fade", "Затухание", 0.01, 2, 0.01, "с"],
   ["resonance", "Резонанс", 0.2, 8, 0.1, ""],
-  ["pitch", "Высота", -12, 12, 1, "пт"],
+  ["pitch", "Высота", -12, 12, 1, "полутонов"],
   ["offset", "Начало фрагмента", 0, 0.8, 0.05, ""],
 ];
 function persist(sample) {
@@ -391,7 +391,12 @@ function select(sample) {
     input.onchange = () => { sample.controls[key] = input.checked; engine.update(sample); persist(sample); };
     label.append(input, " " + title); $("parameters").append(label);
   }
-  for (const [key,title,min,max,step] of [["step","Шаг (-1: автоматически)",-1,15,1],["probability","Вероятность",0,1,.05],["density","Плотность",0,1,.05],["duration","Длительность",.15,2.4,.05],["note","Высота темы",-12,12,1],["octave","Октава",-1,1,1]]) {
+  const stepLabel=document.createElement("label");stepLabel.className="param";stepLabel.textContent="Шаг";
+  const stepSelect=document.createElement("select");stepSelect.setAttribute("aria-label","Шаг следа");
+  for(let n=-1;n<16;n++){const option=document.createElement("option");option.value=n;option.textContent=n===-1?"Автоматически":"Шаг "+(n+1);stepSelect.append(option);}
+  stepSelect.value=String(sample.sequence.step);stepSelect.onchange=()=>{sample.sequence.step=Number(stepSelect.value);persist(sample)};
+  stepLabel.append(stepSelect);$("parameters").append(stepLabel);
+  for (const [key,title,min,max,step] of [["probability","Вероятность",0,1,.05],["density","Плотность",0,1,.05],["duration","Длительность",.15,2.4,.05],["note","Высота темы",-12,12,1],["octave","Октава",-1,1,1]]) {
     const label = document.createElement("label"); label.className="param";
     const out=document.createElement("span"); out.textContent=sample.sequence[key];
     const input=document.createElement("input"); input.type="range"; Object.assign(input,{min,max,step,value:sample.sequence[key]});

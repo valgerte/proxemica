@@ -95,9 +95,9 @@ export default function PerformancePanel({
             <label className="live-range"><span>Музыкальное состояние</span><select aria-label="Музыкальное состояние" value={settings.preset} onChange={event=>{
               const preset=event.target.value; onSetting("preset",preset);
             }}>{Object.entries({silence:"Тишина",refraction:"Преломление",breathing:"Дыхание",echoes:"Отголоски",crystallization:"Кристаллизация"}).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
-            <ControlRange label="Темп" value={settings.bpm} min={48} max={120} step={1} format={v=>v+" BPM"} onChange={v=>onSetting("bpm",v)}/>
+            <ControlRange label="Темп" value={settings.bpm} min={48} max={120} step={1} format={v=>v+" уд/мин"} onChange={v=>onSetting("bpm",v)}/>
             <label className="live-range"><span>Длина цикла</span><select aria-label="Длина цикла" value={settings.length} onChange={e=>onSetting("length",Number(e.target.value))}>{[8,12,16].map(n=><option key={n}>{n}</option>)}</select></label>
-            <ControlRange label="Высота" value={settings.pitch} min={-12} max={12} step={1} format={v=>v+" пт"} onChange={v=>onSetting("pitch",v)}/>
+            <ControlRange label="Высота" value={settings.pitch} min={-12} max={12} step={1} format={v=>v+" полутонов"} onChange={v=>onSetting("pitch",v)}/>
             <ControlRange label="Длительность" value={settings.duration} min={.2} max={1.8} step={.05} format={v=>v.toFixed(2)+"×"} onChange={v=>onSetting("duration",v)}/>
             <ControlRange label="Вероятность" value={settings.probability} format={percent} onChange={v=>onSetting("probability",v)}/>
             <h3>Дирижёр</h3>

@@ -183,3 +183,5 @@ header nav button {
 #repeat[aria-pressed=true]{background:#fff7ef9c}
 #performancePanel .live-range{min-width:0}
 @media(max-width:800px){#library{left:auto;right:15px}#position{display:inline}.transport{flex-wrap:wrap}}
+
+#parameters select {pointer-events:auto;font:inherit;color:inherit;width:100%;margin-top:8px;padding:8px;border:1px solid #81546040;border-radius:12px;background:#fff7ef9c}

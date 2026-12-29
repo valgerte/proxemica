@@ -96,6 +96,8 @@ def run(url, sample_file):
             page.locator("#randomScore").click()
             page.get_by_label("Гранулярная обработка",exact=True).check()
             page.get_by_label("Обратное воспроизведение",exact=True).check()
+            page.get_by_label("Шаг следа",exact=True).select_option("0")
+            page.locator("#editor").get_by_role("slider",name="Вероятность",exact=True).fill("1")
             page.wait_for_function("""async () => {
               const db=await new Promise((ok,fail)=>{let r=indexedDB.open('proxemica');r.onsuccess=()=>ok(r.result);r.onerror=fail;});
               const records=await new Promise(ok=>{let r=db.transaction('samples').objectStore('samples').getAll();r.onsuccess=()=>ok(r.result)});
@@ -117,7 +119,8 @@ def run(url, sample_file):
             page.get_by_role("slider",name="Темп",exact=True).fill("72")
             page.get_by_label("Длина цикла").select_option("8")
             page.get_by_label("Музыкальное состояние").select_option("crystallization")
-            page.locator("#performancePanel").get_by_role("slider",name="Эхо",exact=True).fill(".2")
+            page.locator("#performancePanel").get_by_role("slider",name="Эхо",exact=True).fill("0.2")
+            expect(page.locator("#performancePanel").get_by_role("slider",name="Эхо",exact=True)).to_have_value("0.2")
             page.wait_for_timeout(750)
             page.get_by_role("button",name="секвенсор",exact=True).click()
             expect(row.locator("[data-step]")).to_have_count(8)
