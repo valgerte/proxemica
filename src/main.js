@@ -2,10 +2,11 @@ import { createElement } from "react";
 import { createRoot } from "react-dom/client";
 import SampleList from "./SampleList.jsx";
 import QuickEffects from "./QuickEffects.jsx";
-import PerformancePanel from "./PerformancePanel.jsx";
+import SequenceControls from "./SequenceControls.jsx";
+import TraceControls from "./TraceControls.jsx";
 import { defaultLiveSettings, loadLiveSettings, saveLiveSettings, normalizeLiveSettings, togglePatternStep, TRACK_IDS } from "./live-settings.js";
 import { generateProfile } from "./performance.js";
-import { presetSettings, stateFor } from "./themes.js";
+import { presetSettings, stateFor, shapeProfile } from "./themes.js";
 import { World, PARTS } from "./scene.js";
 import { SoundEngine } from "./audio.js";
 import { createComposition } from "./composition.js";
@@ -27,7 +28,7 @@ let exterior = false;
 let composition;
 let starting = false;
 let playbackRequest = 0;
-let globalAuto = false, globalPending = false, repeat = false;
+let globalAuto = false, globalPending = false;
 let scope = "global";
 let expiring = false;
 let session;
@@ -41,7 +42,8 @@ const generatedFallback = generateProfile(0, 0, 0.35, false);
 
 let engine;
 const sampleRoot = createRoot($("samples"));
-const performanceRoot = createRoot($("performancePanel"));
+const sequenceRoot = createRoot($("sequenceControls"));
+const traceRoot = createRoot($("traceControls"));
 let world;
 let hoveredTrace = null, recordingState = "idle";
 let lastFrame = null;
@@ -88,13 +90,17 @@ function syncTransport() {
   $("randomScore").disabled = scope === "local" && !selected;
   $("autoScore").disabled = scope === "local" && !selected;
   $("autoScore").setAttribute("aria-pressed", String(scope === "local" ? Boolean(selected?.auto) : globalAuto));
-  $("scope").value = scope;
-  $("scope").querySelector('option[value="local"]').disabled = !selected;
+  const chooser=$("scope");
+  const parts=samples.map(s=>s.part).sort((a,b)=>a-b);
+  const choices=parts.join(",");
+  if(chooser.dataset.parts!==choices){
+    chooser.replaceChildren(new Option("Вся музыка","global"),...parts.map(part=>new Option("След "+String(part+1).padStart(2,"0"),"trace-"+part)));
+    chooser.dataset.parts=choices;
+  }
+  chooser.value = scope==="local"&&selected?"trace-"+selected.part:"global";
   $("resetScope").disabled = scope === "local" && !selected;
-  $("openEditor").disabled = scope!=="local" || !selected;
-  $("scope").querySelector('option[value="local"]').textContent=selected?'След '+String(selected.part+1).padStart(2,"0"):"След";
   renderEffects();
-  $("repeat").setAttribute("aria-pressed", String(repeat));
+  renderTraceControls(); renderSequence();
 }
 async function clearSession() {
   if (expiring) return;
@@ -104,12 +110,11 @@ async function clearSession() {
     await db.clear();
     for (const sample of samples) engine?.delete(sample.id);
     samples = []; selected = null; scope = "global"; exterior = false;
-    globalAuto = globalPending = repeat = false;
+    globalAuto = globalPending = false;
     session.clear(); liveSettings = defaultLiveSettings();
     for (const id of TRACK_IDS) channelMutes[id] = false;
     engine?.setMaster(liveSettings.master);
     world?.wide(false);
-    toggleEditor(false); togglePerformance(false);
     syncScene(); syncTransport(); render();
     notify("Сессия истекла. Следы очищены.");
   } catch (error) { notify("Не удалось очистить локальное хранилище."); console.error(error); }
@@ -144,7 +149,7 @@ async function play() {
     engine.beginScore();
     engine.setMaster(liveSettings.master);
     composition = createComposition(engine.input, {
-      auto: globalAuto, randomPending: globalPending, repeat, exterior, parts: occupiedParts().length, live: liveSettings,
+      auto: globalAuto, randomPending: globalPending, exterior, parts: occupiedParts().length, live: liveSettings,
       getSamples: () => samples.filter((sample) => !deleting.has(sample.id) && sample.enabled !== false && engine.has(sample.id)),
       onVariation: () => { globalPending = false; syncTransport(); },
       onSampleStep: (event, frame, time) => engine.playAt(event, frame, time),
@@ -183,7 +188,7 @@ function stopScore(check = true) {
   engine?.stop();
   lastFrame=null;world?.setSignal(null);renderBeat(null);
   syncTransport();
-  renderPerformance();
+  renderSequence();
   if (check && samples.length) void checkSession();
 }
 
@@ -209,32 +214,35 @@ $("enter").onclick = async () => {
 function queueRandom() {
   if (scope === "local") {
     if (!selected) return;
-    Object.assign(selected, randomizeTrace(selected)); engine.update(selected); persist(selected); select(selected, {open: !$("editor").classList.contains("hidden")});
+    Object.assign(selected, randomizeTrace(selected)); engine.update(selected); persist(selected); select(selected);
     notify("Вариация выбранного следа");
   } else {
     globalPending = true; composition?.randomize();
     notify(composition ? "Вариация со следующего цикла" : "Вариация при запуске");
   }
-  syncTransport(); renderPerformance();
+  syncTransport();
 }
 function toggleAuto() {
   if (scope === "local") {
     if (!selected) return;
     selected.auto = !selected.auto; engine.update(selected); persist(selected);
   } else { globalAuto = !globalAuto; composition?.setAuto(globalAuto); }
-  syncTransport(); renderPerformance();
+  syncTransport();
 }
 $("randomScore").onclick = queueRandom;
 $("autoScore").onclick = toggleAuto;
 $("playAll").onclick = () => composition ? stopScore() : play();
-$("scope").onchange = () => { scope = $("scope").value; if(scope==="global")toggleEditor(false); syncTransport(); };
-$("repeat").onclick = () => { repeat = !repeat; composition?.setRepeat(repeat); syncTransport(); };
+$("scope").onchange = () => {
+  const value=$("scope").value;
+  if(value==="global"){scope="global";selected=null;render();}
+  else {const trace=samples.find(s=>"trace-"+s.part===value);if(trace)select(trace);}
+};
 $("resetScope").onclick = () => {
   if (scope === "local" && selected) {
     selected.controls = defaults(); selected.sequence = normalizeSequence(); selected.auto = false;
-    engine.update(selected); persist(selected); select(selected, {open: !$("editor").classList.contains("hidden")});
+    engine.update(selected); persist(selected); select(selected);
   } else if (scope === "global") {
-    globalAuto = globalPending = repeat = false; composition?.setAuto(false); composition?.setRepeat(false); composition?.resetVariation();
+    globalAuto = globalPending = false; composition?.setAuto(false); composition?.resetVariation();
     resetLiveSettings();
   }
   syncTransport();
@@ -247,7 +255,7 @@ $("view").onclick = () => setWide(!exterior);
 $("finish").onclick = async () => {
   if(!entered||leaving)return;
   leaving=true; stopScore(false);capture.cancel();clearPreview();
-  toggleEditor(false);togglePerformance(false);world?.leave();
+  world?.leave();
   $("dock").classList.add("hidden");$("topTools").classList.add("hidden");
   await new Promise(resolve=>setTimeout(resolve,matchMedia("(prefers-reduced-motion: reduce)").matches?30:2200));
   entered=false;leaving=false;exterior=false;world?.wide(false);
@@ -259,7 +267,7 @@ function setChannelMute(id, value) {
   if (id === "samples") engine.muteSamples(value);
   else composition?.mute(id, value);
   renderVoiceControls();
-  renderPerformance();
+  renderSequence();
 }
 function renderVoiceControls(){
   const snapshot=composition?.snapshot();
@@ -283,23 +291,11 @@ function setLiveSettings(next) {
   engine.setSamplesTrim(liveSettings.trims.samples);
   engine.setMaster(liveSettings.master);
   try { saveLiveSettings(window.localStorage, liveSettings); } catch { /* session controls still work */ }
-  syncTopControls(); renderEffects(); renderPerformance();
+  syncTopControls(); renderEffects(); renderSequence(); renderTraceControls();
 }
 function resetLiveSettings() {
   setLiveSettings(defaultLiveSettings());
   for (const id of TRACK_IDS) setChannelMute(id, false);
-}
-function togglePerformance(force) {
-  const panel=$("performancePanel");
-  const next=force??panel.classList.contains("hidden");
-  panel.classList.toggle("hidden",!next);
-  $("openPerformance").setAttribute("aria-expanded",String(next));
-  if(next){toggleEditor(false);renderPerformance();}
-}
-function toggleEditor(force) {
-  const panel=$("editor"),next=Boolean(selected)&&(force??panel.classList.contains("hidden"));
-  panel.classList.toggle("hidden",!next);$("openEditor").setAttribute("aria-expanded",String(next));
-  if(next){togglePerformance(false);renderEditor(selected);}
 }
 function setSetting(id,value) {
   setLiveSettings(id==="preset"?presetSettings(liveSettings,value):{...liveSettings,[id]:value});
@@ -319,27 +315,27 @@ function renderEffects(){
     } else if(!local)setLiveSettings({...liveSettings,master:{...liveSettings.master,[key]:value}});
   }}));
 }
-function renderPerformance() {
-  if ($("performancePanel").classList.contains("hidden")) return;
+function renderSequence() {
   const frame = composition?.snapshot().frame ?? null;
-  performanceRoot.render(createElement(PerformancePanel, {
-    settings: liveSettings, frame, generatedFallback, playing: Boolean(composition), metrics: engine.levels(),
-    mutes: channelMutes, autoRandom: false, onClose: () => togglePerformance(false),
-    onPatternStep: (id, step, base) => setLiveSettings({
-      ...liveSettings, patterns: { ...liveSettings.patterns, [id]: togglePatternStep(liveSettings.patterns[id], base, step) },
-    }),
-    onPatternReset: (id) => setLiveSettings({
-      ...liveSettings, patterns: { ...liveSettings.patterns, [id]: null },
-    }),
-    onSetting: setSetting,
-    onDepth: (id, value) => setLiveSettings({ ...liveSettings, depths: { ...liveSettings.depths, [id]: value } }),
-    onTrim: (id, value) => setLiveSettings({ ...liveSettings, trims: { ...liveSettings.trims, [id]: value } }),
-    onMute: setChannelMute, onResetAll: resetLiveSettings,
+  const trace = scope === "local" ? selected : null;
+  sequenceRoot.render(createElement(SequenceControls,{
+    settings:liveSettings, frame, fallback:shapeProfile(generatedFallback,liveSettings.preset,liveSettings.length),
+    trace, playing:Boolean(composition),
+    onLength:value=>setSetting("length",value),
+    onStep:(id,step,base)=>setLiveSettings({...liveSettings,patterns:{...liveSettings.patterns,[id]:togglePatternStep(liveSettings.patterns[id],base,step)}}),
+    onReset:id=>setLiveSettings({...liveSettings,patterns:{...liveSettings.patterns,[id]:null}}),
+    onTraceStep:step=>{if(trace){trace.sequence.step=step;persist(trace);renderSequence();}}
   }));
 }
-$("openPerformance").onclick = () => togglePerformance();
-$("openEditor").onclick=()=>{if(selected){scope="local";syncTransport();toggleEditor(true);}};
-$("deleteSelected").onclick=()=>{if(selected)void deleteSample(selected);};
+function renderTraceControls() {
+  const trace=scope==="local"?selected:null;
+  $("traceControls").hidden=!trace;
+  traceRoot.render(trace?createElement(TraceControls,{trace,
+    onControl:(key,value)=>{trace.controls[key]=value;engine.update(trace);persist(trace);renderTraceControls();renderEffects();},
+    onSequence:(key,value)=>{trace.sequence[key]=value;persist(trace);renderTraceControls();},
+    onDelete:()=>void deleteSample(trace),
+  }):null);
+}
 
 window.addEventListener("keydown", (event) => {
   if (event.repeat || event.metaKey || event.ctrlKey || event.altKey || !entered) return;
@@ -349,13 +345,12 @@ window.addEventListener("keydown", (event) => {
   if (event.code === "KeyR") { event.preventDefault(); $("record").click(); }
   if (event.code === "KeyV") { event.preventDefault(); queueRandom(); }
   if (event.code === "KeyA") { event.preventDefault(); toggleAuto(); }
-  if (event.code === "KeyS") { event.preventDefault(); togglePerformance(); }
   if (/^Digit[1-6]$/.test(event.code)) {
     event.preventDefault();
     const trace = samples.find(sample => sample.part === Number(event.code.at(-1)) - 1);
     if (trace) toggleTrace(trace);
   }
-  if (event.code === "Escape") { event.preventDefault(); togglePerformance(false); toggleEditor(false); setWide(true); }
+  if (event.code === "Escape") { event.preventDefault(); setWide(true); }
   if (event.code !== "Escape") touch();
 });
 
@@ -375,7 +370,7 @@ function renderSamples() {
 function render() {
   $("count").textContent=samples.length+"/6";
   captureUI(capture.state);
-  syncTopControls();syncTransport();renderSamples();renderVoiceControls();renderPerformance();
+  syncTopControls();syncTransport();renderSamples();renderVoiceControls();renderSequence();
   world?.setSelection(selected?.part,samples.filter(s=>s.enabled!==false).map(s=>s.part));
 }
 
@@ -389,7 +384,6 @@ async function deleteSample(sample) {
     syncScene();
     if (selected?.id === sample.id) {
       selected = null; scope = "global";
-      toggleEditor(false);
     }
     render();
   } catch {
@@ -397,70 +391,14 @@ async function deleteSample(sample) {
   } finally { deleting.delete(sample.id); }
 }
 
-const params = [
-  ["volume", "Громкость", -36, 0, 1, "дБ"],
-  ["rate", "Скорость", 0.25, 2, 0.05, "×"],
-  ["fade", "Затухание", 0.01, 2, 0.01, "с"],
-  ["pitch", "Высота", -12, 12, 1, "полутонов"],
-  ["offset", "Начало фрагмента", 0, 0.8, 0.05, ""],
-];
 function persist(sample) {
   if (!expiring && !deleting.has(sample.id) && samples.includes(sample))
     db.update(sample).catch(() => notify("не удалось сохранить настройку"));
 }
-function select(sample,{open=false}={}) {
+function select(sample) {
   if(deleting.has(sample.id)||!samples.includes(sample))return;
-  selected=sample;scope="local";syncTransport();
-  if(open||!$("editor").classList.contains("hidden"))toggleEditor(true);
-  render();
+  selected=sample;scope="local";render();
 }
-function renderEditor(sample){
-  $("selectedName").textContent = sample.label;
-  $("parameters").replaceChildren();
-  for (const [key, title, min, max, step, unit] of params) {
-    const label = document.createElement("label");
-    label.className = "param";
-    label.append(title);
-    const out = document.createElement("span");
-    out.textContent = sample.controls[key] + " " + unit;
-    const input = document.createElement("input");
-    input.type = "range";
-    input.min = min;
-    input.max = max;
-    input.step = step;
-    input.value = sample.controls[key];
-    input.setAttribute("aria-label", title);input.dataset.control=key;input.dataset.unit=unit;
-    input.oninput = () => {
-      sample.controls[key] = Number(input.value);
-      out.textContent = input.value + " " + unit;
-      engine.update(sample);renderEffects();
-    };
-    input.onchange = () => persist(sample);
-    label.append(out, input);
-    $("parameters").append(label);
-  }
-  for (const [key, title] of [["loop","Повторять запись"],["grain","Гранулярная обработка"],["reverse","Обратное воспроизведение"],["pitchOn","Изменение высоты"]]) {
-    const label = document.createElement("label"); label.className = "param";
-    const input = document.createElement("input"); input.type = "checkbox"; input.checked = sample.controls[key];input.dataset.control=key;
-    input.onchange = () => { sample.controls[key] = input.checked; engine.update(sample); persist(sample);renderEffects(); };
-    label.append(input, " " + title); $("parameters").append(label);
-  }
-  const stepLabel=document.createElement("label");stepLabel.className="param";stepLabel.textContent="Шаг";
-  const stepSelect=document.createElement("select");stepSelect.setAttribute("aria-label","Шаг следа");
-  for(let n=-1;n<16;n++){const option=document.createElement("option");option.value=n;option.textContent=n===-1?"Автоматически":"Шаг "+(n+1);stepSelect.append(option);}
-  stepSelect.value=String(sample.sequence.step);stepSelect.onchange=()=>{sample.sequence.step=Number(stepSelect.value);persist(sample)};
-  stepLabel.append(stepSelect);$("parameters").append(stepLabel);
-  for (const [key,title,min,max,step] of [["probability","Вероятность",0,1,.05],["density","Плотность",0,1,.05],["duration","Длительность",.15,2.4,.05],["note","Высота темы",-12,12,1],["octave","Октава",-1,1,1]]) {
-    const label = document.createElement("label"); label.className="param";
-    const out=document.createElement("span"); out.textContent=sample.sequence[key];
-    const input=document.createElement("input"); input.type="range"; Object.assign(input,{min,max,step,value:sample.sequence[key]});
-    input.setAttribute("aria-label",title);
-    input.oninput=()=>{sample.sequence[key]=Number(input.value);out.textContent=input.value;};
-    input.onchange=()=>persist(sample);
-    label.append(title,out,input); $("parameters").append(label);
-  }
-}
-$("closeEditor").onclick = () => toggleEditor(false);
 
 async function preview(blob) {
   if (!blob.size) throw new Error("empty file");
@@ -590,16 +528,11 @@ try {
   $("enter").disabled = false;
 }
 function renderBeat(frame){
-  const length=frame?.length??liveSettings.length,strip=$("sequenceStrip");
-  if(strip.childElementCount!==length){
-    strip.replaceChildren(...Array.from({length},()=>document.createElement("i")));
-  }
-  Array.from(strip.children).forEach((el,i)=>el.classList.toggle("current",Boolean(frame&&frame.step===i)));
   $("position").textContent=frame?"Такт "+(Math.floor(frame.step/8)+1)+" · шаг "+(frame.step+1):"Остановлено";
 }
 const sampleTimer=setInterval(renderSamples,600);
 const debugTimer=setInterval(()=>{
-  lastFrame=composition?.snapshot().frame??null;renderBeat(lastFrame);renderVoiceControls();renderPerformance();renderSamples();
+  lastFrame=composition?.snapshot().frame??null;renderBeat(lastFrame);renderVoiceControls();renderSequence();renderSamples();
   world?.setSignal(composition?engine?.levels():null,samples.filter(isTraceSounding).map(s=>s.part));
 },150);
 const expiryTimer=setInterval(()=>{if(samples.length) void checkSession();},15000);

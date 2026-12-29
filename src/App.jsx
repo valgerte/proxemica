@@ -33,21 +33,14 @@ export default function App(){
         <span id="stageNumber">00</span><span id="stageTitle">Тишина</span>
       </div>
       <footer id="dock" className="hidden">
-        <div className="dock-details">
-          <section id="editor" className="detail hidden" aria-label="Параметры выбранного следа">
-            <div className="panel-head"><strong id="selectedName">Звучание</strong><button id="deleteSelected" type="button">Удалить след</button><button id="closeEditor" aria-label="Закрыть параметры">×</button></div>
-            <div id="parameters"></div>
-          </section>
-          <section id="performancePanel" className="detail hidden" aria-label="Управление исполнением"></section>
-        </div>
         <div className="dock-grid">
           <section className="dock-section transport" aria-label="Воспроизведение">
             <div className="transport-main">
               <button id="playAll" aria-label="Воспроизвести"><span className="play-icon" aria-hidden="true"/></button>
-              <div className="beat-info"><span id="position">Такт 1 · шаг 1</span><div id="sequenceStrip" aria-hidden="true"/></div>
+              <div className="beat-info"><span id="position">Такт 1 · шаг 1</span></div>
               <label className="tempo-control" htmlFor="tempo">Темп <output id="tempoValue">66</output><input id="tempo" type="range" min="48" max="120" step="1" defaultValue="66" aria-label="Темп композиции"/></label>
             </div>
-            <div className="transport-sub"><button id="openPerformance" type="button" aria-expanded="false" aria-controls="performancePanel">Секвенсор и микшер</button><button id="repeat" aria-pressed="false">Повтор</button></div>
+            <div id="sequenceControls"/>
           </section>
           <section id="library" className="dock-section" aria-label="Звуковые следы">
             <div className="capture">
@@ -63,12 +56,13 @@ export default function App(){
           </section>
           <section id="effectsPanel" className="dock-section effect-section" aria-label="Обработка звука">
             <div className="effect-actions">
-              <select id="scope" aria-label="Область управления"><option value="global">Вся музыка</option><option value="local">След</option></select>
+              <select id="scope" aria-label="Область управления"><option value="global">Вся музыка</option></select>
               <button id="randomScore" type="button" title="Новая вариация со следующего цикла (V)" aria-label="Случайная вариация">Случайно</button>
               <button id="autoScore" type="button" aria-pressed="false" title="Автоматизация (A)">Авто</button>
-              <button id="resetScope" type="button">Сброс</button><button id="openEditor" type="button" aria-expanded="false" aria-controls="editor" disabled>Настроить след</button>
+              <button id="resetScope" type="button">Сброс</button>
             </div>
             <div id="effects"></div>
+            <div id="traceControls" hidden/>
           </section>
         </div>
       </footer>
