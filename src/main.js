@@ -51,14 +51,14 @@ const notify = (text) => {
   clearTimeout(notify.timer);
   notify.timer = setTimeout(() => ($("notice").textContent = ""), 6500);
 };
-function initWorld() {
-  if(world) { world.enter(); return; }
+function initWorld(activate = true) {
+  if(world) { if(activate)world.enter(); return; }
   try {
     world = new World($("world"), (part) => {
       const sample = samples.find(item => item.part === part);
       if(sample) { toggleTrace(sample); select(sample); }
     }, (part) => { hoveredTrace = part; renderSamples(); });
-    world.enter();
+    if(activate)world.enter();
   } catch (error) {
     $("webglFallback").hidden = false;
     console.warn("WebGL unavailable", error.message);
@@ -108,7 +108,7 @@ async function clearSession() {
     for (const id of TRACK_IDS) channelMutes[id] = false;
     engine?.setMaster(liveSettings.master);
     world?.wide(false);
-    toggleEditor(false); togglePerformance(false);
+    toggleEditor(false); togglePerformance(false); toggleEffects(false);
     syncScene(); syncTransport(); render();
     notify("Сессия истекла. Следы очищены.");
   } catch (error) { notify("Не удалось очистить локальное хранилище."); console.error(error); }
@@ -243,7 +243,7 @@ $("view").onclick = () => setWide(!exterior);
 $("finish").onclick = async () => {
   if(!entered||leaving)return;
   leaving=true; stopScore(false);capture.cancel();clearPreview();
-  toggleEditor(false);togglePerformance(false);world?.leave();
+  toggleEditor(false);togglePerformance(false);toggleEffects(false);world?.leave();
   $("dock").classList.add("hidden");$("topTools").classList.add("hidden");
   await new Promise(resolve=>setTimeout(resolve,matchMedia("(prefers-reduced-motion: reduce)").matches?30:2200));
   entered=false;leaving=false;exterior=false;world?.wide(false);
@@ -274,12 +274,17 @@ function togglePerformance(force) {
   const next=force??panel.classList.contains("hidden");
   panel.classList.toggle("hidden",!next);
   $("openPerformance").setAttribute("aria-expanded",String(next));
-  if(next){toggleEditor(false);renderPerformance();}
+  if(next){toggleEditor(false);toggleEffects(false);renderPerformance();}
 }
 function toggleEditor(force) {
   const panel=$("editor"),next=Boolean(selected)&&(force??panel.classList.contains("hidden"));
   panel.classList.toggle("hidden",!next);$("openEditor").setAttribute("aria-expanded",String(next));
-  if(next){togglePerformance(false);renderEditor(selected);}
+  if(next){togglePerformance(false);toggleEffects(false);renderEditor(selected);}
+}
+function toggleEffects(force) {
+  const panel=$("effectsPanel"),next=force??panel.classList.contains("hidden");
+  panel.classList.toggle("hidden",!next);$("openEffects").setAttribute("aria-expanded",String(next));
+  if(next){toggleEditor(false);togglePerformance(false);renderEffects();}
 }
 const presets={silence:{bpm:60,density:.18,duration:1.5,probability:.68},refraction:{bpm:68,density:.56,duration:.85,probability:.96},breathing:{bpm:64,density:.42,duration:1.25,probability:.88},echoes:{bpm:62,density:.33,duration:1.1,probability:.8,trims:{keys:-8,string:-10,breath:-8,mineral:-10,samples:0}},crystallization:{bpm:72,density:.83,duration:.9,probability:1}};
 function setSetting(id,value) {
@@ -292,21 +297,15 @@ function syncTopControls(){
 $("theme").onchange=()=>setSetting("preset",$("theme").value);
 $("tempo").oninput=()=>setSetting("bpm",Number($("tempo").value));
 function renderEffects(){
+  if($("effectsPanel").classList.contains("hidden"))return;
   const local=scope==="local";
   const controls=local?(selected?.controls??defaults()):liveSettings.master;
   effectsRoot.render(createElement(QuickEffects,{controls,local,disabled:local&&!selected,onChange:(key,value)=>{
     if(local&&selected){
       selected.controls[key]=value;engine.update(selected);persist(selected);
-      if(!$("editor").classList.contains("hidden"))updateEditorValue(key,value);
       renderEffects();
     } else if(!local)setLiveSettings({...liveSettings,master:{...liveSettings.master,[key]:value}});
   }}));
-}
-function updateEditorValue(key,value){
-  const input=$("parameters").querySelector('[data-control="'+key+'"]');
-  if(!input)return;
-  if(input.type==="checkbox")input.checked=value;
-  else{input.value=value;const out=input.parentElement.querySelector("span");if(out)out.textContent=value+" "+(input.dataset.unit??"");}
 }
 function renderPerformance() {
   if ($("performancePanel").classList.contains("hidden")) return;
@@ -327,7 +326,9 @@ function renderPerformance() {
   }));
 }
 $("openPerformance").onclick = () => togglePerformance();
-$("openEditor").onclick=()=>toggleEditor();
+$("openEffects").onclick=()=>toggleEffects();
+$("closeEffects").onclick=()=>toggleEffects(false);
+$("openEditor").onclick=()=>{if(selected){scope="local";syncTransport();toggleEditor(true);}};
 $("deleteSelected").onclick=()=>{if(selected)void deleteSample(selected);};
 
 window.addEventListener("keydown", (event) => {
@@ -344,15 +345,18 @@ window.addEventListener("keydown", (event) => {
     const trace = samples.find(sample => sample.part === Number(event.code.at(-1)) - 1);
     if (trace) toggleTrace(trace);
   }
-  if (event.code === "Escape") { event.preventDefault(); togglePerformance(false); toggleEditor(false); setWide(true); }
+  if (event.code === "Escape") { event.preventDefault(); togglePerformance(false); toggleEditor(false); toggleEffects(false); setWide(true); }
   if (event.code !== "Escape") touch();
 });
 
+function isTraceSounding(sample) {
+  return Boolean(composition&&!engine?.muted&&!channelMutes.samples&&sample.enabled!==false&&lastFrame?.plan?.some(e=>e.id===sample.id&&lastFrame.step>=e.step&&(lastFrame.step-e.step)*60/liveSettings.bpm/2<e.seconds));
+}
 function renderSamples() {
   sampleRoot.render(createElement(SampleList,{
     samples,selectedId:selected?.id,hovered:hoveredTrace,recording:recordingState==="recording",
     isPlaying:id=>samples.find(s=>s.id===id)?.enabled!==false,
-    isSounding:sample=>Boolean(composition&&!engine?.muted&&sample.enabled!==false&&lastFrame?.plan?.some(e=>e.id===sample.id&&lastFrame.step>=e.step&&(lastFrame.step-e.step)*60/liveSettings.bpm/2<e.seconds)),
+    isSounding:isTraceSounding,
     onSelect:sample=>select(sample),onToggle:toggleTrace,
     onHover:part=>{hoveredTrace=part;world?.setHover(part);renderSamples();}
   }));
@@ -375,6 +379,7 @@ async function deleteSample(sample) {
     if (selected?.id === sample.id) {
       selected = null; scope = "global";
       toggleEditor(false);
+      toggleEffects(false);
     }
     render();
   } catch {
@@ -384,13 +389,8 @@ async function deleteSample(sample) {
 
 const params = [
   ["volume", "Громкость", -36, 0, 1, "дБ"],
-  ["pan", "Панорама", -1, 1, 0.05, ""],
   ["rate", "Скорость", 0.25, 2, 0.05, "×"],
-  ["filter", "Фильтр", 100, 18000, 100, "Гц"],
-  ["reverb", "Реверберация", 0, 0.8, 0.01, ""],
-  ["delay", "Эхо", 0, 0.65, 0.01, ""],
   ["fade", "Затухание", 0.01, 2, 0.01, "с"],
-  ["resonance", "Резонанс", 0.2, 8, 0.1, ""],
   ["pitch", "Высота", -12, 12, 1, "полутонов"],
   ["offset", "Начало фрагмента", 0, 0.8, 0.05, ""],
 ];
@@ -429,7 +429,7 @@ function renderEditor(sample){
     label.append(out, input);
     $("parameters").append(label);
   }
-  for (const [key, title] of [["loop","Повторять запись"],["grain","Гранулярная обработка"],["reverse","Обратное воспроизведение"],["filterOn","Фильтр"],["resonanceOn","Резонанс"],["delayOn","Эхо"],["reverbOn","Реверберация"],["panOn","Панорама"],["pitchOn","Изменение высоты"]]) {
+  for (const [key, title] of [["loop","Повторять запись"],["grain","Гранулярная обработка"],["reverse","Обратное воспроизведение"],["pitchOn","Изменение высоты"]]) {
     const label = document.createElement("label"); label.className = "param";
     const input = document.createElement("input"); input.type = "checkbox"; input.checked = sample.controls[key];input.dataset.control=key;
     input.onchange = () => { sample.controls[key] = input.checked; engine.update(sample); persist(sample);renderEffects(); };
@@ -452,7 +452,7 @@ function renderEditor(sample){
 }
 $("closeEditor").onclick = () => toggleEditor(false);
 
-async function preview(blob, name) {
+async function preview(blob) {
   if (!blob.size) throw new Error("empty file");
   const request = ++previewEpoch;
   const buffer = await engine.decode(blob);
@@ -462,7 +462,6 @@ async function preview(blob, name) {
   if (previewURL) URL.revokeObjectURL(previewURL);
   previewURL = URL.createObjectURL(blob);
   $("preview").src = previewURL;
-  $("label").value = name || "";
   if (!$("captureDialog").open) $("captureDialog").showModal();
 }
 
@@ -483,7 +482,7 @@ const capture = createCapture({
   getMuted: () => engine.muted,
   setMuted: (value) => engine.setMuted(value),
   onState: captureUI,
-  onBlob: (blob) => preview(blob, ""),
+  onBlob: (blob) => preview(blob),
   onError: (error) => {
     console.warn("recording:", error.message);
     notify("не удалось записать звук. проверь доступ к микрофону или импортируй аудиофайл");
@@ -507,7 +506,7 @@ $("file").onchange = async () => {
   captureUI(capture.state);
   try {
     if (file.size > 50 * 1024 * 1024) throw new Error("Файл больше 50 МБ");
-    await preview(file, file.name.replace(/\.[^.]+$/, ""));
+    await preview(file);
   } catch (error) {
     notify(error.message === "Файл больше 50 МБ" ? error.message : "этот аудиофайл не удалось прочитать");
   } finally {
@@ -539,10 +538,11 @@ $("save").onclick = async () => {
   $("save").disabled = $("discard").disabled = true;
   try {
     const { blob, duration, buffer } = pending;
+    const part=assignPart(samples);
     const sample = {
       id: crypto.randomUUID(), timestamp: Date.now(),
-      label: $("label").value.trim().slice(0, 60) || "Звук " + (samples.length + 1),
-      blob, duration, part: assignPart(samples), controls: db.defaults(), enabled: true, auto: false, sequence: normalizeSequence(),
+      label: "След " + (part + 1),
+      blob, duration, part, controls: db.defaults(), enabled: true, auto: false, sequence: normalizeSequence(),
     };
     await db.insert(sample, MAX_TRACES);
     samples.push(sample); touch();
@@ -573,6 +573,7 @@ try {
 } catch {
   notify("локальное хранилище недоступно. разреши хранение данных для этого сайта");
 } finally {
+  initWorld(false);
   syncScene();
   render();
   $("enter").disabled = false;
@@ -588,7 +589,7 @@ function renderBeat(frame){
 const sampleTimer=setInterval(renderSamples,600);
 const debugTimer=setInterval(()=>{
   lastFrame=composition?.snapshot().frame??null;renderBeat(lastFrame);renderPerformance();renderSamples();
-  world?.setSignal(composition?engine?.levels():null);
+  world?.setSignal(composition?engine?.levels():null,samples.filter(isTraceSounding).map(s=>s.part));
 },150);
 const expiryTimer=setInterval(()=>{if(samples.length) void checkSession();},15000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden) void checkSession();});

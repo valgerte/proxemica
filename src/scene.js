@@ -1,8 +1,7 @@
-import { createQuartzMaterial, quartzSurface } from './quartz.js';
-import { createScanCloud, paintReveal } from './lidar.js';
+import { createScanCloud, paintReveal, updateScanActivity } from './lidar.js';
 import { architectureGradient } from './palette.js';
+import { createIntroVortex } from './intro-vortex.js';
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 export const PARTS=['Стены','Поверхность стен','Потолок','Пол','Колонны','Скульптуры'];
 const GEOMETRY_NAMES=['Дальние стены','Боковые стены','Своды','Пол','Передние колонны','Входной портал','Центральный купол','Башни','Мосты и скульптуры'];
@@ -14,7 +13,8 @@ const signalValue=db=>Number.isFinite(db)?clamp((db+70)/52,0,1):0;
 export class World{
   constructor(canvas,onSelect,onHover=()=>{}){
     this.canvas=canvas;this.onSelect=onSelect;this.onHover=onHover;
-    this.parts=[];this.entered=false;this.exterior=false;this.reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.parts=[];this.revealOrder=[];this.geometryReady=false;this.entered=false;this.exterior=false;this.motionMedia=matchMedia('(prefers-reduced-motion: reduce)');this.reduce=this.motionMedia.matches;
+    this.handleMotion=e=>{this.reduce=e.matches;this.dirty=true;};this.motionMedia.addEventListener?.('change',this.handleMotion);
     this.scene=new THREE.Scene();
     this.scene.fog=new THREE.FogExp2('#faf7f4',.0035);
     this.renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:true,powerPreference:'high-performance'});
@@ -22,18 +22,14 @@ export class World{
     this.renderer.setSize(innerWidth,innerHeight);
     this.renderer.toneMapping=THREE.NeutralToneMapping;this.renderer.toneMappingExposure=.94;
     this.camera=new THREE.PerspectiveCamera(42,innerWidth/innerHeight,.1,220);
-    this.camera.position.set(0,13,48);this.target=new THREE.Vector3(0,7.8,-3);
+    this.camera.position.set(0,13,48);this.target=new THREE.Vector3(0,7.8,-3);this.camera.lookAt(this.target);
     this.signal=new THREE.Vector4();this.signalTarget=new THREE.Vector4();
     this.yaw=0;this.pitch=0;this.zoom=1;this.hovered=null;this.selected=null;this.active=new Set();
-    const pm=new THREE.PMREMGenerator(this.renderer),room=new RoomEnvironment();
-    this.env=pm.fromScene(room).texture;this.scene.environment=this.env;room.dispose();pm.dispose();
-    this.scene.add(new THREE.HemisphereLight('#fffdfa','#e7e1dc',1.0));
-    const key=new THREE.DirectionalLight('#fff8f2',1.14);key.position.set(-12,23,14);this.scene.add(key);
-    const fill=new THREE.DirectionalLight('#eff5ff',.72);fill.position.set(14,12,-9);this.scene.add(fill);
     this.gradient=architectureGradient();
-    this.base=new THREE.MeshPhysicalMaterial(quartzSurface);
+    this.base=new THREE.MeshBasicMaterial({side:THREE.DoubleSide,visible:false});
+    this.sounding=new Set();this.sampleLevel=0;
     this.quality=innerWidth<760?.55:1;this.detail=1;this.slowFrames=0;this.lastDetail=0;
-    this.build();
+    this.intro=createIntroVortex(this.gradient,this.renderer.getPixelRatio(),this.quality);this.scene.add(this.intro);this.introAlpha=1;
     this.ray=new THREE.Raycaster();this.pointer=new THREE.Vector2();
     this.handleClick=e=>{
       if(!this.entered||this.dragged)return;
@@ -73,7 +69,7 @@ export class World{
     return hit?hit.object.userData.trace:null;
   }
   mesh(g,geo,x=0,y=0,z=0,scale){
-    const m=new THREE.Mesh(geo,createQuartzMaterial(this.base,this.gradient));m.position.set(x,y,z);
+    const m=new THREE.Mesh(geo,this.base);m.position.set(x,y,z);
     if(scale)m.scale.set(...scale);g.add(m);return m;
   }
   column(g,x,z,h=9){
@@ -111,8 +107,7 @@ export class World{
       const m=this.mesh(g[2],new THREE.BoxGeometry(1.05,.17,18.3),x,y,-3);
       m.rotation.z=-Math.asin(x/6)*.8;
     }
-    const floor=this.mesh(g[3],new THREE.BoxGeometry(14,.3,22),0,-.3,-3);
-    floor.material.roughness=.21;floor.material.transmission=.16;
+    this.mesh(g[3],new THREE.BoxGeometry(14,.3,22),0,-.3,-3);
     const platformGroup=new THREE.Group();this.scene.add(platformGroup);platformGroup.userData.trace=3;
     this.platform={solid:platformGroup,progress:0,target:0,trace:3};
     for(let i=0;i<3;i++)this.mesh(platformGroup,new THREE.CylinderGeometry(3-i*.35,3-i*.35,.15,64),0,i*.15,-7);
@@ -146,6 +141,7 @@ export class World{
       this.scene.add(part.points);paintReveal(part);
     }
     if(this.renderer){this.makeAtmosphere();this.makeContactShadow();}
+    this.geometryReady=true;
   }
   makeAtmosphere(){
     const coords=[];
@@ -166,21 +162,26 @@ export class World{
     for(const part of this.revealOrder.flat())part.target=this.entered&&indices.includes(part.trace)?1:0;
     this.dirty=true;
   }
-  setSignal(levels){
-    if(!this.signalTarget||this.reduce)return;
+  setSignal(levels,sounding=[]){
+    if(!this.signalTarget)return;
+    const nextSounding=new Set(sounding);
+    if(nextSounding.size!==this.sounding.size||sounding.some(trace=>!this.sounding.has(trace)))this.dirty=true;
+    this.sounding=nextSounding;
+    this.sampleLevel=this.reduce?0:signalValue(levels?.samples);
+    if(this.reduce)return;
     const next=new THREE.Vector4(signalValue(levels?.bass),signalValue(levels?.mid),signalValue(levels?.high),signalValue(levels?.master));
     if(signalDistance(next,this.signalTarget)>.015){this.signalTarget.copy(next);this.dirty=true;}
   }
   setHover(trace){this.hovered=trace;this.dirty=true;}
   setSelection(trace,active=[]){this.selected=trace;this.active=new Set(active);this.dirty=true;}
-  enter(){this.entered=true;if(this.atmosphere)this.atmosphere.visible=true;if(this.camera)this.measureStage();this.dirty=true;}
-  leave(){this.entered=false;this.setParts([]);this.signalTarget?.set(0,0,0,0);if(this.atmosphere)this.atmosphere.visible=false;if(this.camera)this.measureStage();}
+  enter(){if(this.renderer&&!this.geometryReady)this.build();this.entered=true;if(this.atmosphere)this.atmosphere.visible=true;if(this.camera)this.measureStage();this.dirty=true;}
+  leave(){this.entered=false;this.setParts([]);this.signalTarget?.set(0,0,0,0);this.sounding=new Set();this.sampleLevel=0;if(this.atmosphere)this.atmosphere.visible=false;if(this.camera)this.measureStage();}
   wide(value){this.exterior=value;this.zoom=1;this.yaw=0;this.pitch=0;this.dirty=true;}
   dispose(){
     cancelAnimationFrame(this.frame);
     for(const [type,handler] of [['click',this.handleClick],['pointerdown',this.handleDown],['pointermove',this.handleMove],['pointerup',this.handleUp],['pointercancel',this.handleLeave],['pointerleave',this.handleLeave],['wheel',this.handleWheel]])this.canvas.removeEventListener(type,handler);
-    window.removeEventListener('resize',this.handleResize);this.stageObserver?.disconnect();
-    this.scene.traverse(o=>{o.geometry?.dispose();for(const m of Array.isArray(o.material)?o.material:[o.material])m?.dispose()});this.base.dispose();this.env.dispose();this.renderer.dispose();
+    window.removeEventListener('resize',this.handleResize);this.motionMedia?.removeEventListener?.('change',this.handleMotion);this.stageObserver?.disconnect();
+    this.scene.traverse(o=>{o.geometry?.dispose();for(const m of Array.isArray(o.material)?o.material:[o.material])m?.dispose()});this.base.dispose();this.renderer.dispose();
   }
   measureStage(){
     // Frame the architecture in the area above the permanent dock, not underneath it.
@@ -206,8 +207,20 @@ export class World{
         this.detail=Math.max(.56,this.detail*.8);this.lastDetail=time;this.slowFrames=0;
         const dpr=Math.max(.8,this.renderer.getPixelRatio()*.84);this.renderer.setPixelRatio(dpr);
         for(const part of this.revealOrder.flat())part.points.material.uniforms.pixelRatio.value=dpr;
+        if(this.intro)this.intro.material.uniforms.pixelRatio.value=dpr;
         this.dirty=true;
       }
+    }
+    if(this.intro){
+      const target=this.entered?0:1, old=this.introAlpha;
+      this.introAlpha=this.reduce?target:THREE.MathUtils.lerp(old,target,1-Math.exp(-dt*5));
+      if(Math.abs(this.introAlpha-target)<.003)this.introAlpha=target;
+      this.intro.visible=this.introAlpha>.003;
+      this.intro.material.uniforms.opacity.value=this.introAlpha;
+      this.intro.material.uniforms.time.value=this.reduce?0:time;
+      const ready=Boolean(this.gradient?.image);
+      if(old!==this.introAlpha||this.intro.visible&&(!this.reduce||ready!==this.introGradientReady))this.dirty=true;
+      this.introGradientReady=ready;
     }
     let earlierPending=false;
     for(const batch of this.revealOrder){
@@ -223,6 +236,12 @@ export class World{
       }
       earlierPending||=growing;
     }
+    for(const part of this.revealOrder.flat()){
+      const active=this.active.has(part.trace);
+      const pulse=this.sounding.has(part.trace)?Math.max(.24,this.sampleLevel):0;
+      if(updateScanActivity(part,active,pulse,dt,this.reduce))this.dirty=true;
+    }
+    if(!this.reduce&&this.entered&&this.sounding.size>0)this.dirty=true;
     if(signalDistance(this.signal,this.signalTarget)>.005){this.signal.lerp(this.signalTarget,1-Math.exp(-dt*5));this.dirty=true;}
     const aspect=this.camera.aspect;
     const scale=Math.max(1,innerHeight/(this.stageHeight??innerHeight)*.71, .86/aspect);
@@ -240,9 +259,13 @@ export class World{
         const u=part.points.material.uniforms;
         const count=part.points.geometry.attributes.position.count;
         part.points.geometry.setDrawRange(0,Math.max(1,Math.floor(count*this.detail*(this.exterior ? .84 : 1))));
-        u.audio.value.copy(this.signal);u.highlight.value=focus;u.time.value=time;
-        for(const m of part.meshes){const s=m.material.userData;s.audio.value.copy(this.signal);s.highlight.value=focus;s.time.value=time;}
+        u.audio.value.copy(this.signal).multiplyScalar(u.pulse.value);
+        u.highlight.value=focus;u.time.value=this.reduce?0:time;
       }
+      this.canvas.dataset.material="points";
+      this.canvas.dataset.activeTraces=[...this.active].sort().join(",");
+      this.canvas.dataset.traceActivity=this.revealOrder.map(batch=>batch[0].points.material.uniforms.activity.value.toFixed(2)).join(",");
+      this.canvas.dataset.intro=String(Boolean(this.intro?.visible));
       this.canvas.dataset.built=String(this.revealOrder.filter(batch=>batch.every(p=>p.progress===1)).length);
       this.canvas.dataset.flight=String(Math.max(0,...this.revealOrder.flat().filter(p=>p.target>p.progress).map(p=>p.progress)).toFixed(3));
       if(this.shadow){const amount=Math.max(...this.revealOrder.flat().map(p=>p.progress));this.shadow.visible=amount>.45;this.shadow.material.uniforms.amount.value=amount*.12;}

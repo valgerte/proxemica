@@ -40,7 +40,7 @@ export async function insert(value, max = 6) {
       const current = request.result;
       if (current.length >= max) { full = true; tx.abort(); return; }
       const used = new Set(current.map(sample => sample.part));
-      if (used.has(value.part)) value.part = Array.from({length:max},(_,i)=>i).find(i=>!used.has(i));
+      if (used.has(value.part)) { value.part = Array.from({length:max},(_,i)=>i).find(i=>!used.has(i)); value.label = "След " + (value.part + 1); }
       store.add(value);
     };
     tx.oncomplete = () => resolve(value);
