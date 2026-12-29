@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { createPerformance, generateProfile, sampleStep, sampleWindow, PULSES_PER_PHRASE } from "../src/performance.js";
 import { createConductor, formAt, CONTROL_DIVISION, CYCLE_PULSES } from "../src/conductor.js";
 import { createModulation, lfo, smoothRandom, sampleHold } from "../src/modulation.js";
-import { planSamples, sampleMix } from "../src/sample-sequence.js";
+import { planSamples, sampleMix, reentryEvent } from "../src/sample-sequence.js";
 import { assignPart, restoreSamples, normalizeControls, defaults } from "../src/sample-data.js";
+import { STATES, traceMotif, presetSettings } from "../src/themes.js";
 
 const random = () => 0.32;
 const score = createPerformance(8, random);
@@ -154,3 +155,27 @@ assert.equal(restored[0].part,0);
 assert.equal(restored[0].controls.pan,1);
 assert.notEqual(restored[0].label," ");
 console.log("PASS: 4-phase conductor, 8-phrase form, live distance/density, quantized Random, independent Random draws, scheduled Auto and optional deterministic Sample & Hold, 120 sample plans, six traces, bounds and restore");
+
+const motifs=Array.from({length:6},(_,part)=>traceMotif(part,{},0,1.4));
+assert.equal(new Set(motifs.map(m=>JSON.stringify(m.map(n=>n.midi)))).size,6);
+for(const motif of motifs){assert.ok(motif.length>=3);assert.ok(motif.every(n=>n.onset+n.duration<=1.4));}
+const reentry=reentryEvent(records[0],5,8,.35,6);
+assert.equal(reentry.step,5);assert.equal(reentry.reentry,true);assert.ok(reentry.seconds<=1.05+1e-8);
+assert.equal(reentryEvent({...records[0],enabled:false},5,8,.35),null);
+const stateProfiles=[];
+const stateScore=createPerformance(8,random);
+stateScore.tick(0);
+let t=0;
+for(const [id,state] of Object.entries(STATES)) {
+  const settings=presetSettings({master:{volume:-4},trims:{samples:-3},patterns:{keys:null}},id);
+  stateScore.setLiveSettings(settings);
+  const f=stateScore.tick(t+=CONTROL_DIVISION);
+  assert.equal(f.appliedPreset,id,"State changes on nearest musical step");
+  assert.equal(f.live.bpm,state.settings.bpm);
+  assert.equal(f.live.master.delay,state.settings.master.delay);
+  assert.equal(f.live.trims.samples,-3);
+  assert.equal(f.live.master.volume,-4);
+  stateProfiles.push(JSON.stringify([f.profile.keys,f.profile.strings,f.profile.breaths,f.profile.mineral]));
+}
+assert.equal(new Set(stateProfiles).size,5);
+console.log("PASS six unique motifs, five distinctive states, scoped presets and next-step reentry");

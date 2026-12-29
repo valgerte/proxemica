@@ -1,10 +1,9 @@
 import React from "react";
 import Wordmark from "./Wordmark.jsx";
 
-export const PRESETS=[
-  ["silence","Тишина"],["refraction","Преломление"],["breathing","Дыхание"],
-  ["echoes","Отголоски"],["crystallization","Кристаллизация"],
-];
+import { STATES } from "./themes.js";
+import { VOICE_IDS, TRACK_LABELS } from "./live-settings.js";
+export const PRESETS=Object.entries(STATES).map(([id,state])=>[id,state.label]);
 function restartAtHome(event) {
   if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
@@ -19,9 +18,11 @@ export default function App(){
       <header className="topbar">
         <a className="brand" href={import.meta.env.BASE_URL} onClick={restartAtHome} aria-label="Проксемика: на стартовый экран"><Wordmark/></a>
         <div className="top-tools hidden" id="topTools">
-          <label className="theme-control">
-            <select id="theme" aria-label="Музыкальное состояние">{PRESETS.map(([id,label])=><option key={id} value={id}>{label}</option>)}</select>
-          </label>
+          <div className="theme-control">
+            <label htmlFor="theme">Музыкальное состояние</label>
+            <select id="theme" aria-describedby="themeHint" aria-label="Музыкальное состояние">{PRESETS.map(([id,label])=><option key={id} value={id}>{label}</option>)}</select>
+            <small id="themeHint"></small>
+          </div>
           <div className="navigation"><button id="view">Отдалиться</button><button id="finish" title="Завершить исполнение и вернуться к началу" aria-label="Завершить исполнение">Завершить</button></div>
         </div>
       </header>
@@ -33,10 +34,6 @@ export default function App(){
       </div>
       <footer id="dock" className="hidden">
         <div className="dock-details">
-          <section id="effectsPanel" className="detail hidden" aria-label="Эффекты">
-            <div className="panel-head"><strong id="effectTarget">Вся композиция</strong><button id="resetScope" type="button">Сбросить</button><button id="openEditor" type="button" aria-expanded="false" aria-controls="editor" disabled>Параметры следа</button><button id="closeEffects" aria-label="Закрыть эффекты">×</button></div>
-            <div id="effects"></div>
-          </section>
           <section id="editor" className="detail hidden" aria-label="Параметры выбранного следа">
             <div className="panel-head"><strong id="selectedName">Звучание</strong><button id="deleteSelected" type="button">Удалить след</button><button id="closeEditor" aria-label="Закрыть параметры">×</button></div>
             <div id="parameters"></div>
@@ -60,13 +57,18 @@ export default function App(){
             </div>
             <div id="samples"></div>
           </section>
-          <section className="dock-section effect-section" aria-label="Обработка звука">
+          <section className="dock-section voice-section" aria-label="Голоса композиции">
+            <div className="voice-label">Голоса</div>
+            <div id="voiceControls">{VOICE_IDS.map(id=><button key={id} type="button" className="voice-button" data-voice={id} aria-pressed="true" aria-label={`Выключить голос: ${TRACK_LABELS[id]}`}><span>{TRACK_LABELS[id]}</span><span className="voice-state">вкл</span><meter min={-60} max={0} value={-60} aria-label={`Уровень: ${TRACK_LABELS[id]}`}/></button>)}</div>
+          </section>
+          <section id="effectsPanel" className="dock-section effect-section" aria-label="Обработка звука">
             <div className="effect-actions">
               <select id="scope" aria-label="Область управления"><option value="global">Вся музыка</option><option value="local">След</option></select>
               <button id="randomScore" type="button" title="Новая вариация со следующего цикла (V)" aria-label="Случайная вариация">Случайно</button>
               <button id="autoScore" type="button" aria-pressed="false" title="Автоматизация (A)">Авто</button>
-              <button id="openEffects" type="button" aria-expanded="false" aria-controls="effectsPanel">Эффекты</button>
+              <button id="resetScope" type="button">Сброс</button><button id="openEditor" type="button" aria-expanded="false" aria-controls="editor" disabled>Настроить след</button>
             </div>
+            <div id="effects"></div>
           </section>
         </div>
       </footer>

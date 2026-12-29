@@ -7,7 +7,8 @@ import {
 } from "./performance.js";
 import { CONTROL_SECONDS } from "./conductor.js";
 import { clamp } from "./modulation.js";
-import { planSamples } from "./sample-sequence.js";
+import { planSamples, reentryEvent } from "./sample-sequence.js";
+import { stateFor } from "./themes.js";
 import { createChannel } from "./mixer.js";
 // Piano voicing, open string, and two breaths for each architectural phrase.
 const phrases = [
@@ -121,15 +122,17 @@ export function createComposition(
   let playing = true;
   let plan = [];
   let frames = [];
+  const reentryTraces=new Set(),reentryVoices=new Set();
   const events = { keys: 0, string: 0, breath: 0, mineral: 0, samples: 0 };
 
   function move(frame, time) {
     const { form, mod, profile } = frame;
     const spread = 1 - form.distance * 0.35;
     const pan = mod.panOffset + profile.pan;
-    const bright = form.brightness * profile.brightness * mod.filterRatio;
-    const echo = clamp(profile.echo + mod.spaceOffset * 0.4, 0.06, 0.45);
-    const space = clamp(profile.halo + form.space * 0.18 + mod.spaceOffset, 0.10, 0.62);
+    const character=stateFor(frame.live.preset).character;
+    const bright = form.brightness * profile.brightness * mod.filterRatio * character.brightness;
+    const echo = clamp(character.echo+(profile.echo-.21)*.35 + mod.spaceOffset * 0.4, 0.02, 0.48);
+    const space = clamp(character.halo+(profile.halo-.30)*.35 + form.space * 0.18 + mod.spaceOffset, 0.10, 0.68);
     const set = (id, p, sendFactor) => channels[id].set({
       pan: clamp(p * spread + pan * (id === "string" ? -1 : 1), -0.85, 0.85),
       volume: clamp(form.levels[id] + frame.live.trims[id] + frame.mod.amount*(frame.mod.drift-.5)*4, -60, 0),
@@ -162,35 +165,56 @@ export function createComposition(
     if (frame.onPulse) {
       const { step, profile, form } = frame;
       const stepSeconds=30/frame.live.bpm;
-      const velocity = (0.35 + form.energy * 0.19)*profile.velocity;
+      const velocity = (0.46 + form.energy * 0.24)*profile.velocity;
       const shift=frame.live.pitch+(profile.noteShift??0);
       const note=n=>Tone.Frequency(n).transpose(shift).toFrequency();
       const permit=()=>frame.live.probability>=1 || random()<frame.live.probability;
-      if (profile.keys.includes(step) && permit()) {
-        const notes = step === 0 ? [keys[0], keys[2]] : [keys[1]];
+      const voiceEvent=(id,steps)=>{
+        const reentry=reentryVoices.delete(id);
+        return !channels[id].muted&&(reentry||(steps.includes(step)&&permit()));
+      };
+      if (voiceEvent("keys",profile.keys)) {
+        const notes = step === 0 ? [keys[0], keys[2]] : [keys[1],keys[2]];
         const nextStep = profile.keys.find((s) => s > step) ?? frame.length;
         const duration = Math.min(1.85 + frame.mod.amount*(frame.mod.drift-.5)*.4, (nextStep - step) * stepSeconds * frame.live.duration - 0.08);
-        notes.forEach((note, i) => piano.triggerAttackRelease(Tone.Frequency(note).transpose(shift).toFrequency(), Math.max(.03,duration), time + i * 0.08, velocity * (i ? 0.8 : 1)));
+        notes.forEach((note, i) => piano.triggerAttackRelease(Tone.Frequency(note).transpose(shift).toFrequency(), Math.max(.03,duration), time + i * 0.12, velocity * (i ? 0.8 : 1)));
         events.keys += notes.length;
       }
-      if (step===0) pad.triggerAttackRelease([note(keys[0]),note(keys[1])],Math.max(.5,frame.length*stepSeconds*.6),time,.4);
-      if (profile.strings.includes(step) && permit()) {
+      if (voiceEvent("string",profile.strings)) {
         const nextStep = profile.strings.find((s) => s > step) ?? frame.length;
         const duration = Math.min(1.05, (nextStep - step) * stepSeconds * frame.live.duration - 0.04);
         guqin.triggerAttackRelease(note(string), Math.max(.03,duration), time, velocity);
+        pad.triggerAttackRelease([note(keys[0]),note(keys[1])],Math.max(.25,Math.min(1.7,duration*1.6)),time+.04,.52);
+        // The plucked voice answers in a lower register.
+        if(duration>.3)guqin.triggerAttackRelease(note(keys[0]),Math.max(.06,duration*.38),time+.18,velocity*.58);
         events.string++;
       }
-      if (profile.breaths.includes(step) && permit()) {
+      if (voiceEvent("breath",profile.breaths)) {
         const nextStep = profile.breaths.find((s) => s > step) ?? frame.length;
         const duration = Math.min(profile.duration, (nextStep - step) * stepSeconds * frame.live.duration - 0.04);
         flute.triggerAttackRelease(note(step === profile.breaths[0] ? first : answer), Math.max(.03,duration), time, velocity);
         breath.triggerAttackRelease(Math.max(.03,duration), time, velocity);
         events.breath++;
       }
-      if (profile.mineral.includes(step) && permit()) {
-        mineral.hit(time, note(keys[2]), velocity, frame.phraseNumber % 4 === 2 && step === profile.mineral[0]);
+      if (voiceEvent("mineral",profile.mineral)) {
+        mineral.hit(time, note(keys[0]), velocity, frame.phraseNumber % 4 === 2 && step === profile.mineral[0]);
         events.mineral++;
       }
+      // Merge the requested re-entry into the already scheduled cycle. Do not
+      // trigger twice if the trace already has an event on this same step.
+      for(const id of reentryTraces){
+        const enabled=getSamples(),sample=enabled.find(s=>s.id===id);
+        if(sample&&!plan.some(e=>e.id===id&&e.step===step)){
+          const event=reentryEvent(sample,step,frame.length,stepSeconds,enabled.length);
+          if(event){
+            // The audible re-entry takes priority over a later overlapping
+            // event of this same trace, but leaves every other trace intact.
+            plan=plan.filter(e=>e.id!==id||e.step<=step||e.step>=step+Math.ceil(event.seconds/stepSeconds));
+            plan=[...plan,event].sort((a,b)=>a.step-b.step);
+          }
+        }
+      }
+      reentryTraces.clear();
       for (const sample of plan.filter((item) => item.step === step)) {
         if (onSampleStep?.(sample, frame, time)) events.samples++;
       }
@@ -214,7 +238,14 @@ export function createComposition(
     },
     setRepeat: value=>performance.setRepeat(value),
     resetVariation: ()=>performance.resetVariation(),
-    mute: (id, value) => channels[id]?.mute(value),
+    mute(id,value){
+      const ch=channels[id];if(!ch)return;
+      if(ch.muted&&!value)reentryVoices.add(id);
+      if(value)reentryVoices.delete(id);
+      ch.mute(value);
+    },
+    reenterTrace(id){reentryTraces.add(id);},
+    cancelTrace(id){reentryTraces.delete(id);},
     snapshot() {
       const now = Tone.immediate();
       const frame = frames.findLast((entry) => entry.time <= now) ?? null;

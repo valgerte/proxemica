@@ -5,6 +5,7 @@ import QuickEffects from "./QuickEffects.jsx";
 import PerformancePanel from "./PerformancePanel.jsx";
 import { defaultLiveSettings, loadLiveSettings, saveLiveSettings, normalizeLiveSettings, togglePatternStep, TRACK_IDS } from "./live-settings.js";
 import { generateProfile } from "./performance.js";
+import { presetSettings, stateFor } from "./themes.js";
 import { World, PARTS } from "./scene.js";
 import { SoundEngine } from "./audio.js";
 import { createComposition } from "./composition.js";
@@ -90,8 +91,8 @@ function syncTransport() {
   $("scope").value = scope;
   $("scope").querySelector('option[value="local"]').disabled = !selected;
   $("resetScope").disabled = scope === "local" && !selected;
-  $("openEditor").disabled = !selected;
-  $("effectTarget").textContent=scope==="local"&&selected?selected.label:"Вся композиция";
+  $("openEditor").disabled = scope!=="local" || !selected;
+  $("scope").querySelector('option[value="local"]').textContent=selected?'След '+String(selected.part+1).padStart(2,"0"):"След";
   renderEffects();
   $("repeat").setAttribute("aria-pressed", String(repeat));
 }
@@ -108,7 +109,7 @@ async function clearSession() {
     for (const id of TRACK_IDS) channelMutes[id] = false;
     engine?.setMaster(liveSettings.master);
     world?.wide(false);
-    toggleEditor(false); togglePerformance(false); toggleEffects(false);
+    toggleEditor(false); togglePerformance(false);
     syncScene(); syncTransport(); render();
     notify("Сессия истекла. Следы очищены.");
   } catch (error) { notify("Не удалось очистить локальное хранилище."); console.error(error); }
@@ -126,7 +127,10 @@ function touch() {
 function toggleTrace(sample) {
   touch(); sample.enabled = sample.enabled === false;
   engine.setTraceEnabled(sample.id, sample.enabled);
+  if(sample.enabled)composition?.reenterTrace(sample.id);
+  else composition?.cancelTrace(sample.id);
   persist(sample); render();
+  notify(sample.label+(sample.enabled?(composition?": включится на ближайшем шаге":": включён") : ": выключен"));
 }
 async function play() {
   if (composition || starting) return;
@@ -243,7 +247,7 @@ $("view").onclick = () => setWide(!exterior);
 $("finish").onclick = async () => {
   if(!entered||leaving)return;
   leaving=true; stopScore(false);capture.cancel();clearPreview();
-  toggleEditor(false);togglePerformance(false);toggleEffects(false);world?.leave();
+  toggleEditor(false);togglePerformance(false);world?.leave();
   $("dock").classList.add("hidden");$("topTools").classList.add("hidden");
   await new Promise(resolve=>setTimeout(resolve,matchMedia("(prefers-reduced-motion: reduce)").matches?30:2200));
   entered=false;leaving=false;exterior=false;world?.wide(false);
@@ -254,8 +258,24 @@ function setChannelMute(id, value) {
   channelMutes[id] = Boolean(value);
   if (id === "samples") engine.muteSamples(value);
   else composition?.mute(id, value);
+  renderVoiceControls();
   renderPerformance();
 }
+function renderVoiceControls(){
+  const snapshot=composition?.snapshot();
+  for(const button of document.querySelectorAll(".voice-button")){
+    const id=button.dataset.voice,muted=channelMutes[id];
+    button.setAttribute("aria-pressed",String(!muted));
+    button.setAttribute("aria-label",(muted?"Включить":"Выключить")+" голос: "+button.querySelector("span").textContent);
+    button.querySelector(".voice-state").textContent=muted?"выкл":"вкл";
+    const db=muted?-60:Math.max(-60,snapshot?.levels[id]??-60);
+    button.querySelector("meter").value=db;
+    button.dataset.sounding=String(!muted&&db>-45);
+    button.dataset.events=String(snapshot?.frame?.events?.[id]??0);
+    $("dock").dataset.appliedPreset=snapshot?.frame?.appliedPreset??"";
+  }
+}
+for(const button of document.querySelectorAll(".voice-button"))button.onclick=()=>setChannelMute(button.dataset.voice,!channelMutes[button.dataset.voice]);
 
 function setLiveSettings(next) {
   liveSettings = normalizeLiveSettings(next);
@@ -274,30 +294,22 @@ function togglePerformance(force) {
   const next=force??panel.classList.contains("hidden");
   panel.classList.toggle("hidden",!next);
   $("openPerformance").setAttribute("aria-expanded",String(next));
-  if(next){toggleEditor(false);toggleEffects(false);renderPerformance();}
+  if(next){toggleEditor(false);renderPerformance();}
 }
 function toggleEditor(force) {
   const panel=$("editor"),next=Boolean(selected)&&(force??panel.classList.contains("hidden"));
   panel.classList.toggle("hidden",!next);$("openEditor").setAttribute("aria-expanded",String(next));
-  if(next){togglePerformance(false);toggleEffects(false);renderEditor(selected);}
+  if(next){togglePerformance(false);renderEditor(selected);}
 }
-function toggleEffects(force) {
-  const panel=$("effectsPanel"),next=force??panel.classList.contains("hidden");
-  panel.classList.toggle("hidden",!next);$("openEffects").setAttribute("aria-expanded",String(next));
-  if(next){toggleEditor(false);togglePerformance(false);renderEffects();}
-}
-const presets={silence:{bpm:60,density:.18,duration:1.5,probability:.68},refraction:{bpm:68,density:.56,duration:.85,probability:.96},breathing:{bpm:64,density:.42,duration:1.25,probability:.88},echoes:{bpm:62,density:.33,duration:1.1,probability:.8,trims:{keys:-8,string:-10,breath:-8,mineral:-10,samples:0}},crystallization:{bpm:72,density:.83,duration:.9,probability:1}};
 function setSetting(id,value) {
-  const defaults=defaultLiveSettings();
-  setLiveSettings({...liveSettings,...(id==="preset"?{trims:defaults.trims,...presets[value]}:{}),[id]:value});
+  setLiveSettings(id==="preset"?presetSettings(liveSettings,value):{...liveSettings,[id]:value});
 }
 function syncTopControls(){
-  $("theme").value=liveSettings.preset;$("tempo").value=liveSettings.bpm;$("tempoValue").value=liveSettings.bpm+" уд/мин";
+  $("theme").value=liveSettings.preset;$("themeHint").textContent=stateFor(liveSettings.preset).hint;$("tempo").value=liveSettings.bpm;$("tempoValue").value=liveSettings.bpm+" уд/мин";
 }
 $("theme").onchange=()=>setSetting("preset",$("theme").value);
 $("tempo").oninput=()=>setSetting("bpm",Number($("tempo").value));
 function renderEffects(){
-  if($("effectsPanel").classList.contains("hidden"))return;
   const local=scope==="local";
   const controls=local?(selected?.controls??defaults()):liveSettings.master;
   effectsRoot.render(createElement(QuickEffects,{controls,local,disabled:local&&!selected,onChange:(key,value)=>{
@@ -326,8 +338,6 @@ function renderPerformance() {
   }));
 }
 $("openPerformance").onclick = () => togglePerformance();
-$("openEffects").onclick=()=>toggleEffects();
-$("closeEffects").onclick=()=>toggleEffects(false);
 $("openEditor").onclick=()=>{if(selected){scope="local";syncTransport();toggleEditor(true);}};
 $("deleteSelected").onclick=()=>{if(selected)void deleteSample(selected);};
 
@@ -345,7 +355,7 @@ window.addEventListener("keydown", (event) => {
     const trace = samples.find(sample => sample.part === Number(event.code.at(-1)) - 1);
     if (trace) toggleTrace(trace);
   }
-  if (event.code === "Escape") { event.preventDefault(); togglePerformance(false); toggleEditor(false); toggleEffects(false); setWide(true); }
+  if (event.code === "Escape") { event.preventDefault(); togglePerformance(false); toggleEditor(false); setWide(true); }
   if (event.code !== "Escape") touch();
 });
 
@@ -356,6 +366,7 @@ function renderSamples() {
   sampleRoot.render(createElement(SampleList,{
     samples,selectedId:selected?.id,hovered:hoveredTrace,recording:recordingState==="recording",
     isPlaying:id=>samples.find(s=>s.id===id)?.enabled!==false,
+    getLevel:id=>engine?.traceLevel(id)??-90,
     isSounding:isTraceSounding,
     onSelect:sample=>select(sample),onToggle:toggleTrace,
     onHover:part=>{hoveredTrace=part;world?.setHover(part);renderSamples();}
@@ -364,7 +375,7 @@ function renderSamples() {
 function render() {
   $("count").textContent=samples.length+"/6";
   captureUI(capture.state);
-  syncTopControls();syncTransport();renderSamples();renderPerformance();
+  syncTopControls();syncTransport();renderSamples();renderVoiceControls();renderPerformance();
   world?.setSelection(selected?.part,samples.filter(s=>s.enabled!==false).map(s=>s.part));
 }
 
@@ -379,7 +390,6 @@ async function deleteSample(sample) {
     if (selected?.id === sample.id) {
       selected = null; scope = "global";
       toggleEditor(false);
-      toggleEffects(false);
     }
     render();
   } catch {
@@ -552,7 +562,8 @@ $("save").onclick = async () => {
     select(sample);
     try {
       await engine.add(sample, buffer);
-      notify("звук сохранён · вступит в следующей секвенции");
+      composition?.reenterTrace(sample.id);
+      notify(composition?"Звук сохранён · вступит на ближайшем шаге":"Звук сохранён");
     } catch (error) {
       console.warn("saved voice unavailable", error.message);
       notify("звук сохранён, но сейчас не воспроизводится");
@@ -588,7 +599,7 @@ function renderBeat(frame){
 }
 const sampleTimer=setInterval(renderSamples,600);
 const debugTimer=setInterval(()=>{
-  lastFrame=composition?.snapshot().frame??null;renderBeat(lastFrame);renderPerformance();renderSamples();
+  lastFrame=composition?.snapshot().frame??null;renderBeat(lastFrame);renderVoiceControls();renderPerformance();renderSamples();
   world?.setSignal(composition?engine?.levels():null,samples.filter(isTraceSounding).map(s=>s.part));
 },150);
 const expiryTimer=setInterval(()=>{if(samples.length) void checkSession();},15000);

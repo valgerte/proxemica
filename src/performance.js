@@ -4,6 +4,7 @@ import {
 } from "./conductor.js";
 import { createModulation } from "./modulation.js";
 import { applyPatterns, normalizeLiveSettings } from "./live-settings.js";
+import { shapeProfile } from "./themes.js";
 export { PULSES_PER_PHRASE, PULSE_SECONDS } from "./conductor.js";
 
 // Authored base grid. Variations maintain the pulse and a reliable downbeat.
@@ -86,21 +87,21 @@ export function createPerformance(phraseCount, random = Math.random, context = {
       }
     }
     // The chosen rhythmic character persists until Random or the next held Auto value.
-    const generatedProfile = repeat && variation && !wasRandom && !resetPending ? variation.generatedProfile : generateProfile(profileSeed, profileSerial, form.density, serial > 0);
+    const baseProfile = repeat && variation && !wasRandom && !resetPending ? variation.baseProfile : generateProfile(profileSeed, profileSerial, form.density, serial > 0);
+    const generatedProfile = shapeProfile(baseProfile,live.preset,length);
     resetPending = false;
     const currentProfile = applyPatterns(generatedProfile, live.patterns);
     for(const field of ["keys","strings","breaths","mineral"]) currentProfile[field] = currentProfile[field].filter(step=>step<length);
     currentProfile.noteShift = wasRandom || serial>0 ? [0,3,5,7,12][Math.floor(hashUnit(profileSeed, 92)*5)] : 0;
-    currentProfile.velocity = variedVelocity(live.preset);
+
     pendingSeed = null;
     lastHoldSlot = holdSlot;
     return {
-      phraseIndex, profile: currentProfile, generatedProfile, manualPatterns: live.patterns, profileIndex: serial,
+      phraseIndex, profile: currentProfile, generatedProfile, baseProfile, appliedPreset:live.preset, manualPatterns: live.patterns, profileIndex: serial,
       wasRandom, randomSource, auto, seed: profileSeed,
     };
   }
   let variation;
-  const variedVelocity = preset => ({silence:.55,refraction:.85,breathing:.75,echoes:.65,crystallization:1}[preset] ?? .75);
   return {
     randomize() { pendingSeed = drawSeed(); },
     setAuto(value) {
@@ -132,6 +133,14 @@ export function createPerformance(phraseCount, random = Math.random, context = {
       const mod = modulation.compute(position);
       const form = {...base,density:clamp(base.density+mod.amount*(mod.drift-.5)*.24)};
       if (boundary || !variation) variation = next(form, mod, phraseNumber);
+      else if(onPulse && variation.appliedPreset!==live.preset){
+        // State switches are audible on the next step, while manual sequence
+        // edits still respect the existing cycle-boundary contract.
+        const generatedProfile=shapeProfile(variation.baseProfile,live.preset,length);
+        const profile=applyPatterns(generatedProfile,variation.manualPatterns);
+        for(const field of ["keys","strings","breaths","mineral"])profile[field]=profile[field].filter(s=>s<length);
+        variation={...variation,generatedProfile,profile:{...profile,noteShift:variation.profile.noteShift},appliedPreset:live.preset};
+      }
       return {
         ...variation, form, mod, live, pulse, step, length, phraseNumber, onPulse, boundary,
         pending: pendingSeed !== null, auto, autoRandom,
