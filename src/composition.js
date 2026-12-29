@@ -5,6 +5,10 @@ import {
   PULSE_SECONDS,
   PULSES_PER_PHRASE,
 } from "./performance.js";
+import { CONTROL_SECONDS } from "./conductor.js";
+import { clamp } from "./modulation.js";
+import { planSamples } from "./sample-sequence.js";
+import { createChannel, levelOf } from "./mixer.js";
 // Piano voicing, open string, and two breaths for each architectural phrase.
 const phrases = [
   [["F4", "A4", "E5"], "C4", "G4", "A4"],
@@ -52,23 +56,19 @@ export function createMineralLayer(output) {
     envelope: { attack: 0.002, decay: 0.014, sustain: 0.03, release: 0.012 },
   }).connect(stone);
   return {
-    tick(bar, offset, time, note) {
-      if (bar % 4 === 0 && offset === 6 && accents.loaded) {
-        accents.start(time, 2, 1.2);
-      } else if (offset === (bar % 2 ? 11 : 6)) {
+    hit(time, note, velocity, accent) {
+      if (accent && accents.loaded) {
+        accents.start(time, 0, 0.9);
+      } else {
         const hz = Tone.Frequency(note).toFrequency();
         modes.forEach((voice, i) =>
-          voice.triggerAttackRelease(hz * [1, 1.54, 2.37][i], 0.22, time, 0.54),
+          voice.triggerAttackRelease(hz * [1, 1.54, 2.37][i], 0.22, time, velocity),
         );
       }
-      if (bar % 4 === 1 && offset === 12 && accents.loaded)
-        accents.start(time, 0, 1.35);
-      if (offset === (bar % 2 ? 3 : 12)) {
-        const taps = bar % 2 ? [0, 0.067] : [0, 0.039, 0.124];
-        taps.forEach((dt, i) =>
-          grain.triggerAttackRelease(0.012, time + dt, 0.62 / (1 + i * 0.35)),
-        );
-      }
+      grain.triggerAttackRelease(0.012, time + 0.067, velocity * 0.7);
+    },
+    setColor(frequency, time) {
+      bed.frequency.setTargetAtTime(frequency, time, 0.18);
     },
     dispose() {
       [accents, air, bed, ...modes, grain, stone, pan].forEach((node) =>
@@ -80,146 +80,145 @@ export function createMineralLayer(output) {
 
 export function createComposition(
   output,
-  { onSampleStep, onVariation, auto = false, randomPending = false } = {},
+  { onSampleStep, onSampleModulation, onVariation, getSamples = () => [],
+    auto = false, randomPending = false, exterior = false, parts = 0, random = Math.random } = {},
 ) {
-  const mix = new Tone.Volume(-12).connect(output);
-  const echo = new Tone.FeedbackDelay({
-    delayTime: 0.81,
-    feedback: 0.29,
-    wet: 1,
-  });
-  const reflected = new Tone.Filter(1830, "lowpass");
-  const send = new Tone.Gain(0.29).connect(echo);
+  const mix = new Tone.Volume(-8).connect(output);
+  const echo = new Tone.FeedbackDelay({ delayTime: 0.81, feedback: 0.27, wet: 1 });
+  const reflected = new Tone.Filter(2200, "lowpass");
   echo.chain(reflected, mix);
-  const halo = new Tone.Freeverb({ roomSize: 0.84, dampening: 2050, wet: 1 });
-  const distance = new Tone.Gain(0.34).connect(halo);
-  halo.connect(mix);
-  const place = (pan) => new Tone.Panner(pan).fan(mix, send, distance);
-  const left = place(-0.19),
-    center = place(0.02),
-    right = place(0.17);
-
-  const pianoFilter = new Tone.Filter(2850, "lowpass").connect(left);
+  const halo = new Tone.Freeverb({ roomSize: 0.84, dampening: 2050, wet: 1 }).connect(mix);
+  const channels = {
+    keys: createChannel(mix, echo, halo, -0.22),
+    string: createChannel(mix, echo, halo, 0.24),
+    breath: createChannel(mix, echo, halo, 0.02),
+    mineral: createChannel(mix, echo, halo, 0.12),
+  };
+  const pianoFilter = new Tone.Filter(2850, "lowpass").connect(channels.keys.input);
   const piano = new Tone.PolySynth(Tone.Synth, {
     oscillator: { type: "custom", partials: [1, 0.4, 0.16, 0.065, 0.025] },
     envelope: { attack: 0.055, decay: 1.15, sustain: 0.2, release: 3.2 },
     volume: -4,
   }).connect(pianoFilter);
-  const stringFilter = new Tone.Filter(1650, "lowpass").connect(right);
+  const stringFilter = new Tone.Filter(1650, "lowpass").connect(channels.string.input);
   const guqin = new Tone.PluckSynth({
-    attackNoise: 0.55,
-    dampening: 2050,
-    resonance: 0.83,
-    release: 0.9,
-    volume: -8,
+    attackNoise: 0.55, dampening: 2050, resonance: 0.83, release: 0.9, volume: -8,
   }).connect(stringFilter);
+  const fluteFilter = new Tone.Filter(3600, "lowpass").connect(channels.breath.input);
   const flute = new Tone.Synth({
     oscillator: { type: "custom", partials: [1, 0.09, 0.045] },
-    envelope: { attack: 0.85, decay: 1.05, sustain: 0.54, release: 1.75 },
-    portamento: 0,
+    envelope: { attack: 0.65, decay: 1.05, sustain: 0.54, release: 1.35 },
     volume: -8,
-  }).connect(center);
-  const breathFilter = new Tone.Filter({
-    type: "bandpass",
-    frequency: 1350,
-    Q: 0.65,
-  }).connect(center);
+  }).connect(fluteFilter);
+  const breathFilter = new Tone.Filter({ type: "bandpass", frequency: 1350, Q: 0.65 })
+    .connect(channels.breath.input);
   const breath = new Tone.NoiseSynth({
-    noise: { type: "white" },
-    volume: -28,
+    noise: { type: "white" }, volume: -28,
     envelope: { attack: 0.22, decay: 0.4, sustain: 0.25, release: 0.32 },
   }).connect(breathFilter);
-
-  const mineral = createMineralLayer(mix);
+  const mineral = createMineralLayer(channels.mineral.input);
   const transport = Tone.getTransport();
-  const performance = createPerformance(phrases.length);
-  performance.setAuto(auto);
-  if (randomPending) performance.randomize();
-  let pulse = 0;
-  let phrase;
-  let profile;
+  transport.bpm.value = 60 / PULSE_SECONDS;
+  transport.position = 0;
+  const performance = createPerformance(phrases.length, random, { auto, randomPending, exterior, parts });
+  let tick = 0;
   let playing = true;
-  const event = transport.scheduleRepeat(
-    (time) => {
-      const bar = Math.floor(pulse / PULSES_PER_PHRASE);
-      const offset = pulse++ % PULSES_PER_PHRASE;
-      if (offset === 0) {
-        const variation = performance.next();
-        phrase = phrases[variation.phraseIndex];
-        profile = variation.profile;
-        // Smooth the new mix over the next pulses, with independent stereo voices.
-        send.gain.rampTo(profile.echo, 1.2, time);
-        distance.gain.rampTo(profile.halo, 1.8, time);
-        pianoFilter.frequency.rampTo(2850 + profile.pan * 1600, 1.8, time);
-        stringFilter.frequency.rampTo(1650 + profile.pan * 800, 1.8, time);
-        left.pan.rampTo(-0.19 + profile.pan, 1.2, time);
-        right.pan.rampTo(0.17 - profile.pan / 2, 1.2, time);
-        if (variation.wasRandom) {
-          // The request was consumed by the audio scheduler. Do not rely on
-          // a Draw callback, which may be dropped if the tab is backgrounded.
-          if (playing) onVariation?.(variation);
-        }
-      }
-      onSampleStep?.(bar, offset, time, profile);
-      const [keys, string, first, answer] = phrase;
-      mineral.tick(bar, offset, time, keys[2]);
-      if (offset === 0 || (bar % 3 === 1 && offset === profile.keysExtra)) {
-        const pair = offset === 0 ? [keys[0], keys[2]] : [keys[1]];
-        pair.forEach((note, i) =>
-          piano.triggerAttackRelease(
-            note,
-            1.85,
-            time + i * 0.18,
-            i ? 0.38 : 0.48,
-          ),
-        );
-      }
-      if (offset === profile.strings[bar % 2]) {
-        guqin.triggerAttackRelease(string, 1.05, time);
-      }
-      if (offset === profile.flute[bar % 2]) {
-        const duration = profile.length[bar % 2];
-        flute.triggerAttackRelease(
-          bar % 2 === 0 ? first : answer,
-          duration,
-          time,
-          0.48,
-        );
-        breath.triggerAttackRelease(duration, time, 0.45);
-      }
-    },
-    PULSE_SECONDS,
-    transport.seconds + 0.12,
-  );
+  let plan = [];
+  let frames = [];
+  const events = { keys: 0, string: 0, breath: 0, mineral: 0, samples: 0 };
 
-  if (transport.state !== "started") transport.start();
+  function move(frame, time) {
+    const { form, mod, profile } = frame;
+    const spread = 1 - form.distance * 0.35;
+    const pan = mod.panOffset + profile.pan;
+    const bright = form.brightness * profile.brightness * mod.filterRatio;
+    const echo = clamp(profile.echo + mod.spaceOffset * 0.4, 0.06, 0.45);
+    const space = clamp(profile.halo + form.space * 0.18 + mod.spaceOffset, 0.10, 0.62);
+    const set = (id, p, sendFactor) => channels[id].set({
+      pan: clamp(p * spread + pan * (id === "string" ? -1 : 1), -0.85, 0.85),
+      volume: form.levels[id],
+      echo: echo * sendFactor, halo: space * sendFactor,
+    }, time);
+    set("keys", -0.28, 0.82);
+    set("string", 0.30, 0.65);
+    set("breath", 0.02, 0.94);
+    set("mineral", 0.12, 0.44);
+    const keysHz = clamp(2850 * bright, 800, 6000);
+    const stringHz = clamp(1650 * bright, 500, 4000);
+    pianoFilter.frequency.setTargetAtTime(keysHz, time, 0.15);
+    stringFilter.frequency.setTargetAtTime(stringHz, time, 0.15);
+    fluteFilter.frequency.setTargetAtTime(clamp(3600 * bright, 900, 6500), time, 0.18);
+    mineral.setColor(clamp(2350 * bright, 600, 4500), time);
+    reflected.frequency.setTargetAtTime(clamp(2200 * bright, 600, 4200), time, 0.18);
+    onSampleModulation?.(frame, time);
+    return { keysHz, stringHz, echo, space, pan };
+  }
+
+  const event = transport.scheduleRepeat((time) => {
+    if (!playing) return;
+    const frame = performance.tick(tick++);
+    if (frame.boundary) {
+      plan = planSamples(getSamples(), frame.phraseNumber, frame.profile, frame.form);
+      if (frame.wasRandom) onVariation?.(frame);
+    }
+    const targets = move(frame, time);
+    const [keys, string, first, answer] = phrases[frame.phraseIndex];
+    if (frame.onPulse) {
+      const { step, profile, form } = frame;
+      const velocity = 0.35 + form.energy * 0.19;
+      if (profile.keys.includes(step)) {
+        const notes = step === 0 ? [keys[0], keys[2]] : [keys[1]];
+        notes.forEach((note, i) => piano.triggerAttackRelease(note, 1.85, time + i * 0.14, velocity * (i ? 0.8 : 1)));
+        events.keys += notes.length;
+      }
+      if (profile.strings.includes(step)) {
+        guqin.triggerAttackRelease(string, 1.05, time, velocity);
+        events.string++;
+      }
+      if (profile.breaths.includes(step)) {
+        const nextStep = profile.breaths.find((s) => s > step) ?? PULSES_PER_PHRASE;
+        const duration = Math.min(profile.duration, (nextStep - step) * PULSE_SECONDS - 0.08);
+        flute.triggerAttackRelease(step === profile.breaths[0] ? first : answer, duration, time, velocity);
+        breath.triggerAttackRelease(duration, time, velocity);
+        events.breath++;
+      }
+      if (profile.mineral.includes(step)) {
+        mineral.hit(time, keys[2], velocity, frame.phraseNumber % 4 === 2);
+        events.mineral++;
+      }
+      for (const sample of plan.filter((item) => item.step === step)) {
+        if (onSampleStep?.(sample, frame, time)) events.samples++;
+      }
+    }
+    frames.push({ ...frame, time, targets, plan, events: { ...events } });
+    if (frames.length > 40) frames.shift();
+  }, CONTROL_SECONDS, 0.15);
+
+  transport.start("+0.06");
   return {
     randomize: () => performance.randomize(),
     setAuto: (value) => performance.setAuto(value),
+    setContext: (context) => performance.setContext(context),
+    mute: (id, value) => channels[id]?.mute(value),
+    snapshot() {
+      const now = Tone.immediate();
+      const frame = frames.findLast((entry) => entry.time <= now) ?? null;
+      return {
+        frame, levels: Object.fromEntries(Object.entries(channels).map(([id, ch]) => [id, ch.level()])),
+        muted: Object.fromEntries(Object.entries(channels).map(([id, ch]) => [id, ch.muted])),
+      };
+    },
     stop() {
       if (!playing) return;
       playing = false;
       transport.clear(event);
       transport.stop();
+      transport.position = 0;
+      frames = [];
       mineral.dispose();
-      [
-        piano,
-        pianoFilter,
-        guqin,
-        flute,
-        breath,
-        breathFilter,
-        stringFilter,
-        left,
-        center,
-        right,
-        distance,
-        halo,
-        send,
-        echo,
-        reflected,
-        mix,
-      ].forEach((node) => node.dispose());
+      [piano, pianoFilter, guqin, stringFilter, flute, fluteFilter, breath, breathFilter,
+        echo, reflected, halo, mix].forEach((node) => node.dispose());
+      Object.values(channels).forEach((channel) => channel.dispose());
     },
   };
 }

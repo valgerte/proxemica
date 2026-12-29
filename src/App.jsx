@@ -36,7 +36,7 @@ export default function App() {
           </nav>
         </header>
         <section className="intro" id="intro">
-          <button id="enter">коснуться тишины</button>
+          <button id="enter" disabled>коснуться тишины</button>
         </section>
         <aside id="library" className="panel hidden">
           <div className="panel-head">
@@ -75,7 +75,7 @@ export default function App() {
             <button id="randomScore" type="button" title="Новая вариация со следующей фразы (R)" aria-label="Случайная вариация">
               рандом
             </button>
-            <button id="autoScore" type="button" aria-pressed="false" title="Автоматические вариации (A)">
+            <button id="autoScore" type="button" aria-pressed="false" title="Непрерывная модуляция и вариации (A)">
               авто
             </button>
             <button id="openLibrary">Следы</button>
@@ -90,6 +90,7 @@ export default function App() {
           </div>
           <button id="view">Отдалиться</button>
         </footer>
+        <aside id="debugPanel" className="panel hidden" aria-label="Отладчик аудиодвижка"></aside>
         <div id="notice" role="status" aria-live="polite"></div>
         <dialog id="captureDialog">
           <h2>След</h2>
@@ -115,7 +116,7 @@ export default function App() {
           <h2>Проксемика</h2>
           <p>запусти музыку. каждый сохранённый звук открывает новую часть пространства.</p>
           <p>запиши или импортируй звук. он войдёт в общую секвенцию. в следах можно прослушать запись отдельно.</p>
-          <p>рандом меняет следующую музыкальную фразу. авто делает это автоматически. клавиши R и A дублируют кнопки. выбери запись или часть пространства, чтобы настроить эффекты.</p>
+          <p>рандом меняет секвенции и тембр со следующей фразы (R). авто добавляет непрерывную модуляцию и вариации (A). приближение и отдаление влияют на глубину звука. D открывает отладчик. выбери запись или часть пространства, чтобы настроить эффекты.</p>
           <a
             href={import.meta.env.BASE_URL + "references/storyboard.png"}
             target="_blank"

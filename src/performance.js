@@ -1,110 +1,126 @@
-// One phrase spans sixteen pulses. All variations remain on this common grid.
-export const PULSES_PER_PHRASE = 16;
-export const PULSE_SECONDS = 0.6;
-const SAMPLE_STEPS = [0, 3, 6, 8, 9, 11, 12, 13, 15];
+import { clamp, hashUnit } from "./modulation.js";
+import {
+  PULSES_PER_PHRASE, PULSE_SECONDS, CONTROL_DIVISION, createConductor,
+} from "./conductor.js";
+import { createModulation } from "./modulation.js";
+export { PULSES_PER_PHRASE, PULSE_SECONDS } from "./conductor.js";
 
-const PROFILES = [
-  {
-    keysExtra: 9,
-    strings: [8, 13],
-    flute: [3, 5],
-    length: [2.85, 2.22],
-    shift: 0,
-    echo: 0.29,
-    halo: 0.34,
-    pan: 0,
-  },
-  {
-    keysExtra: 10,
-    strings: [6, 11],
-    flute: [4, 7],
-    length: [2.2, 1.8],
-    shift: 2,
-    echo: 0.19,
-    halo: 0.27,
-    pan: 0.12,
-  },
-  {
-    keysExtra: 12,
-    strings: [10, 7],
-    flute: [2, 5],
-    length: [3.15, 2.5],
-    shift: 4,
-    echo: 0.36,
-    halo: 0.42,
-    pan: -0.09,
-  },
-  {
-    keysExtra: 8,
-    strings: [12, 9],
-    flute: [5, 3],
-    length: [1.95, 2.85],
-    shift: 6,
-    echo: 0.24,
-    halo: 0.38,
-    pan: 0.06,
-  },
-];
+// Authored base grid. Variations maintain the pulse and a reliable downbeat.
+const BASE_SLOTS = [0, 3, 6, 8, 9, 11, 12, 13, 15];
+const int = (random, min, max) => min + Math.floor(random() * (max - min + 1));
 
-export function createPerformance(phraseCount, random = Math.random) {
+export function generateProfile(seed, serial, density, varied) {
+  let draw = 0;
+  const rand = () => hashUnit(seed ^ Math.imul(serial + 1, 0x5bd1e995), draw++);
+  const slot = (min, max, fallback) => varied ? int(rand, min, max) : fallback;
+  const shift = varied ? int(rand, 0, 15) : 0;
+  const sampleSlots = BASE_SLOTS.map((step) => (step + shift) % PULSES_PER_PHRASE);
+  // Swap occupied positions with free grid cells: all nine slots remain unique.
+  if (varied) {
+    for (let i = 0; i < 3; i++) {
+      const index = int(rand, 0, 8);
+      const free = Array.from({ length: 16 }, (_, n) => n).filter((n) => !sampleSlots.includes(n));
+      sampleSlots[index] = free[int(rand, 0, free.length - 1)];
+    }
+  }
+  return {
+    serial, shift, sampleSlots,
+    keys: density > 0.58 ? [0, slot(8, 12, 9)] : [0],
+    strings: density > 0.38 ? [slot(5, 12, 8)] : [],
+    breaths: density > 0.52 ? [slot(2, 7, 4), slot(11, 13, 12)] :
+      density > 0.31 ? [slot(3, 7, 5)] : [],
+    mineral: density > 0.42 ? [slot(3, 6, 3), slot(10, 14, 12)] :
+      [slot(6, 11, 8)],
+    duration: varied ? 1.35 + rand() * 1.15 : 2.15,
+    echo: varied ? 0.12 + rand() * 0.20 : 0.21,
+    halo: varied ? 0.22 + rand() * 0.22 : 0.30,
+    pan: varied ? (rand() - 0.5) * 0.20 : 0,
+    brightness: varied ? 0.82 + rand() * 0.36 : 1,
+  };
+}
+
+export function createPerformance(phraseCount, random = Math.random, context = {}) {
   if (!Number.isInteger(phraseCount) || phraseCount < 2)
     throw new RangeError("Two or more phrases are required");
+  const seed = Math.floor(clamp(random(), 0, 0.999999999) * 4294967296) >>> 0;
+  const conductor = createConductor(context);
+  const modulation = createModulation(seed, context.auto);
   let phraseIndex = -1;
-  let profileIndex = 0;
-  let pending = false;
-  let auto = false;
-  const chooseOther = (current, count) => {
-    const pick = Math.floor(random() * (count - 1));
-    return pick >= current ? pick + 1 : pick;
-  };
+  let auto = Boolean(context.auto);
+  let pending = Boolean(context.randomPending);
+  let serial = 0;
+  let currentProfile;
+  let profileSeed = seed;
+  let lastHoldSlot = -1;
+  let phraseCountPlayed = 0;
+
+  function next(form, mod, phraseNumber = phraseCountPlayed) {
+    const wasRandom = pending;
+    const holdSlot = Math.floor(phraseNumber / 2);
+    const changedHold = holdSlot !== lastHoldSlot;
+    if (wasRandom) {
+      // Draw a different harmonic cell, keeping the authored harmonic vocabulary.
+      const offset = 1 + Math.floor(hashUnit(seed, serial + 17) * (phraseCount - 1));
+      phraseIndex = (Math.max(0, phraseIndex) + offset) % phraseCount;
+      serial++;
+      profileSeed = seed ^ Math.imul(serial, 0x85ebca6b);
+    } else {
+      phraseIndex = (phraseIndex + 1) % phraseCount;
+      if (auto && changedHold) {
+        serial++;
+        profileSeed = seed ^ Math.floor(mod.hold * 2147483647);
+      }
+    }
+    // The chosen rhythmic character persists until Random or the next held Auto value.
+    currentProfile = generateProfile(profileSeed, serial, form.density, auto || serial > 0);
+    pending = false;
+    lastHoldSlot = holdSlot;
+    phraseCountPlayed = phraseNumber + 1;
+    return {
+      phraseIndex, profile: currentProfile, profileIndex: serial,
+      wasRandom, auto, seed,
+    };
+  }
+  let variation;
   return {
-    randomize() {
-      pending = true;
-    },
+    randomize() { pending = true; },
     setAuto(value) {
       auto = Boolean(value);
+      modulation.setAuto(auto);
+      if (auto) lastHoldSlot = -1;
     },
-    next() {
-      const wasRandom = pending;
-      const varied = pending || auto;
-      phraseIndex =
-        phraseIndex < 0
-          ? varied
-            ? Math.floor(random() * phraseCount)
-            : 0
-          : varied
-            ? chooseOther(phraseIndex, phraseCount)
-            : (phraseIndex + 1) % phraseCount;
-      profileIndex = varied ? chooseOther(profileIndex, PROFILES.length) : 0;
-      pending = false;
+    setContext: conductor.setContext,
+    // Called at 10 Hz from the same audio transport as musical events.
+    tick(controlTick) {
+      const position = controlTick / CONTROL_DIVISION;
+      const pulse = Math.floor(position);
+      const step = pulse % PULSES_PER_PHRASE;
+      const phraseNumber = Math.floor(pulse / PULSES_PER_PHRASE);
+      const onPulse = controlTick % CONTROL_DIVISION === 0;
+      const boundary = onPulse && step === 0;
+      const form = conductor.compute(position);
+      const mod = modulation.compute(position);
+      if (boundary || !variation) variation = next(form, mod, phraseNumber);
       return {
-        phraseIndex,
-        profile: PROFILES[profileIndex],
-        profileIndex,
-        wasRandom,
-        auto,
+        ...variation, form, mod, pulse, step, phraseNumber, onPulse, boundary,
+        pending, auto, wasRandom: boundary && variation.wasRandom,
       };
     },
   };
 }
 
 export function sampleStep(part, profile) {
-  if (!Number.isInteger(part) || part < 0 || part >= SAMPLE_STEPS.length)
-    return -1;
-  return (SAMPLE_STEPS[part] + profile.shift) % PULSES_PER_PHRASE;
+  return Number.isInteger(part) && part >= 0 && part < 9
+    ? profile.sampleSlots[part] : -1;
 }
 
-// Convert a slot length in real time into source-buffer seconds for Tone.Player.
 export function sampleWindow(duration, controls, slotSeconds = 2.4) {
-  const rate = Math.min(2, Math.max(0.25, Number(controls.rate) || 1));
-  const maxSource = slotSeconds * rate;
-  const sourceSeconds = controls.loop
-    ? maxSource
-    : Math.min(duration, maxSource);
+  const rate = clamp(Number(controls.rate) || 1, 0.25, 2);
+  const time = clamp(Number(slotSeconds) || 0, 0, 2.4);
+  const available = Math.max(0, Number(duration) || 0);
+  const sourceSeconds = available > 0
+    ? controls.loop ? time * rate : Math.min(available, time * rate) : 0;
   const audibleSeconds = sourceSeconds / rate;
-  const fade = Math.max(
-    0,
-    Math.min(Number(controls.fade) || 0, audibleSeconds * 0.2),
-  );
+  const fade = clamp(Number(controls.fade) || 0, 0, audibleSeconds * 0.2);
   return { sourceSeconds, audibleSeconds, fade };
 }

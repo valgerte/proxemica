@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "build": "vite build",
-    "test": "node tests/performance.mjs && node tests/architecture.mjs"
+    "test": "node tests/performance.mjs && node tests/capture.mjs && node tests/architecture.mjs"
   },
   "dependencies": {
     "@fontsource/geologica": "6.0.1",
@@ -14,6 +14,6 @@
     "react-dom": "19.3.1",
     "three": "0.180.0",
     "tone": "15.1.22",
-    "vite": "6.1.0"
+    "vite": "6.4.6"
   }
 }

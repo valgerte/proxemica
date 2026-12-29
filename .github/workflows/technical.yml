@@ -1,0 +1,28 @@
+name: Technical verification
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - name: Dependency audit
+        run: npm audit --audit-level=moderate
+      - run: npm run build -- --base=/proxemica/
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install 'playwright==1.62.0'
+      - run: python -m playwright install --with-deps chromium
+      - run: python -u tests/browser.py

@@ -1,6 +1,29 @@
-const db = new Promise((resolve,reject)=>{const r=indexedDB.open('proxemica',1);r.onupgradeneeded=()=>r.result.createObjectStore('samples',{keyPath:'id'});r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});
-async function transaction(mode,action){const d=await db;return new Promise((resolve,reject)=>{const t=d.transaction('samples',mode),r=action(t.objectStore('samples'));t.oncomplete=()=>resolve(r.result);t.onerror=()=>reject(t.error);t.onabort=()=>reject(t.error)})}
-export const all=()=>transaction('readonly',s=>s.getAll());
-export const put=value=>transaction('readwrite',s=>s.put(value));
-export const remove=id=>transaction('readwrite',s=>s.delete(id));
-export const defaults=()=>({volume:-12,pan:0,rate:1,filter:12000,reverb:.22,delay:.08,fade:.15,loop:true});
+export { defaults } from "./sample-data.js";
+let opening;
+function open() {
+  if (opening) return opening;
+  opening = new Promise((resolve, reject) => {
+    const request = indexedDB.open("proxemica", 1);
+    request.onupgradeneeded = () => request.result.createObjectStore("samples", { keyPath: "id" });
+    request.onsuccess = () => {
+      const database = request.result;
+      database.onversionchange = () => { database.close(); opening = undefined; };
+      resolve(database);
+    };
+    request.onerror = () => reject(request.error);
+  }).catch((error) => { opening = undefined; throw error; });
+  return opening;
+}
+async function transaction(mode, action) {
+  const db = await open();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("samples", mode);
+    const result = action(tx.objectStore("samples"));
+    tx.oncomplete = () => resolve(result.result);
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error || new Error("storage transaction aborted"));
+  });
+}
+export const all = () => transaction("readonly", (store) => store.getAll());
+export const put = (value) => transaction("readwrite", (store) => store.put(value));
+export const remove = (id) => transaction("readwrite", (store) => store.delete(id));
