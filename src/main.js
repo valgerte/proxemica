@@ -346,9 +346,11 @@ $("file").onchange = async () => {
 };
 function clearPreview() {
   previewEpoch++;
-  $("preview").pause();
-  $("preview").removeAttribute("src");
-  $("preview").load();
+  if ($("preview").hasAttribute("src")) {
+    $("preview").pause();
+    $("preview").removeAttribute("src");
+    $("preview").load();
+  }
   if (previewURL) URL.revokeObjectURL(previewURL);
   previewURL = null;
   pending = null;
@@ -405,6 +407,7 @@ try {
 const sampleTimer = setInterval(renderSamples, 600);
 const debugTimer = setInterval(renderDebug, 150);
 window.addEventListener("pagehide", (event) => {
+  if (world) cancelAnimationFrame(world.frame);
   capture.cancel();
   stopScore();
   clearPreview();
@@ -412,5 +415,12 @@ window.addEventListener("pagehide", (event) => {
     clearInterval(sampleTimer);
     clearInterval(debugTimer);
     engine.dispose();
+  }
+});
+
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted && world) {
+    world.clock.getDelta();
+    world.animate();
   }
 });

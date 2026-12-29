@@ -4,14 +4,16 @@ import { sampleMix } from "./sample-sequence.js";
 import { levelOf } from "./mixer.js";
 
 class SampleChannel {
-  constructor(buffer, output, controls) {
+  constructor(buffer, output, space, controls) {
     this.player = new Tone.Player(buffer);
     this.filter = new Tone.Filter(controls.filter, "lowpass");
     this.delay = new Tone.FeedbackDelay(0.45, 0.25);
-    this.reverb = new Tone.Freeverb({ roomSize: 0.78, dampening: 2800, wet: controls.reverb });
+    this.dry = new Tone.Gain(1 - controls.reverb).connect(output);
+    this.space = new Tone.Gain(controls.reverb).connect(space);
     this.pan = new Tone.Panner(controls.pan);
     this.volume = new Tone.Volume(controls.volume);
-    this.player.chain(this.filter, this.delay, this.reverb, this.pan, this.volume, output);
+    this.player.chain(this.filter, this.delay, this.pan, this.volume);
+    this.volume.fan(this.dry, this.space);
     this.player.playbackRate = controls.rate;
     this.player.loop = controls.loop;
     this.delay.wet.value = controls.delay;
@@ -19,12 +21,13 @@ class SampleChannel {
   setMix(c, time = Tone.now()) {
     this.filter.frequency.setTargetAtTime(c.filter, time, 0.09);
     this.delay.wet.setTargetAtTime(c.delay, time, 0.12);
-    this.reverb.wet.setTargetAtTime(c.reverb, time, 0.12);
+    this.dry.gain.setTargetAtTime(1 - c.reverb, time, 0.12);
+    this.space.gain.setTargetAtTime(c.reverb, time, 0.12);
     this.pan.pan.setTargetAtTime(c.pan, time, 0.08);
     this.volume.volume.setTargetAtTime(c.volume, time, 0.09);
   }
   dispose() {
-    [this.player, this.filter, this.delay, this.reverb, this.pan, this.volume].forEach((node) => node.dispose());
+    [this.player, this.filter, this.delay, this.pan, this.volume, this.dry, this.space].forEach((node) => node.dispose());
   }
 }
 
@@ -37,6 +40,11 @@ export class SoundEngine {
     this.limiter = new Tone.Limiter(-2).connect(this.master);
     this.scoreBus = new Tone.Gain(0).connect(this.limiter);
     this.previewBus = new Tone.Gain(0).connect(this.limiter);
+    // Two shared reverbs, with independent per-take send levels. The effect
+    // tails remain isolated between preview and score, while CPU use does
+    // not grow by a full stereo reverb for every recording.
+    this.scoreSpace = new Tone.Freeverb({ roomSize: 0.78, dampening: 2800, wet: 1 }).connect(this.scoreBus);
+    this.previewSpace = new Tone.Freeverb({ roomSize: 0.78, dampening: 2800, wet: 1 }).connect(this.previewBus);
     this.masterMeter = new Tone.Meter({ channelCount: 2, smoothing: 0.65 });
     this.sampleMeter = new Tone.Meter({ channelCount: 2, smoothing: 0.65 });
     this.master.connect(this.masterMeter);
@@ -76,10 +84,10 @@ export class SoundEngine {
     // Deletion during decoding must never resurrect a removed voice.
     if (this.loading.get(id) !== token) return null;
     const controls = { ...token.sample.controls };
-    const preview = new SampleChannel(buffer, this.previewBus, controls);
+    const preview = new SampleChannel(buffer, this.previewBus, this.previewSpace, controls);
     let score;
     try {
-      score = new SampleChannel(buffer, this.scoreBus, controls);
+      score = new SampleChannel(buffer, this.scoreBus, this.scoreSpace, controls);
     } catch (error) {
       preview.dispose();
       throw error;
@@ -206,6 +214,6 @@ export class SoundEngine {
     this.stop();
     this.loading.clear();
     for (const id of [...this.voices.keys()]) this.delete(id);
-    [this.scoreBus, this.previewBus, this.sampleMeter, this.masterMeter, this.limiter, this.master].forEach((node) => node.dispose());
+    [this.scoreSpace, this.previewSpace, this.scoreBus, this.previewBus, this.sampleMeter, this.masterMeter, this.limiter, this.master].forEach((node) => node.dispose());
   }
 }

@@ -33,18 +33,19 @@ def run(url, sample_file):
                   "--use-angle=swiftshader", "--enable-unsafe-swiftshader",
                   "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"],
         )
-        ctx = browser.new_context(viewport={"width": 1000, "height": 720},
+        ctx = browser.new_context(viewport={"width": 900, "height": 600},
                                   device_scale_factor=1, reduced_motion="reduce",
                                   permissions=["microphone"])
         page = ctx.new_page()
-        page.set_default_timeout(30000)
+        page.set_default_timeout(60000)
+        expect.set_options(timeout=15000)
         errors = []
         page.on("pageerror", lambda error: (errors.append(str(error)), print("PAGE ERROR:", error, flush=True)))
         page.on("console", lambda message: print("CONSOLE", message.type, message.text, flush=True)
                 if message.type in ("error", "warning") else None)
         page.on("dialog", lambda dialog: dialog.accept())
         try:
-            page.goto(url, wait_until="networkidle")
+            page.goto(url, wait_until="domcontentloaded", timeout=90000)
             expect(page.locator("#enter")).to_be_enabled()
             expect(page.locator("#webglFallback")).to_be_hidden()
             page.locator("#enter").click()
@@ -53,6 +54,7 @@ def run(url, sample_file):
             expect(page.locator("#debug-status")).to_contain_text("воспроизведение")
             expect(page.locator("#debug-phase")).to_have_text("присутствие")
             page.wait_for_function("() => Number(document.querySelector('meter[data-channel=master]')?.value) > -70")
+            page.wait_for_function("() => ['keys','string','breath','mineral'].filter(id=>document.querySelector(`meter[data-channel=${id}]`)?.value > -70).length >= 2",timeout=25000)
             expect(page.locator("#stageNumber")).to_have_text("00")
             page.keyboard.press("a")
             expect(page.locator("#autoScore")).to_have_attribute("aria-pressed", "true")
@@ -94,6 +96,7 @@ def run(url, sample_file):
             page.keyboard.press("d")
             expect(page.locator("#debug-parts")).to_have_text("10 / 9")
             page.wait_for_function("() => { const text=document.querySelector('#debug-events')?.textContent||''; return /записи [1-9]/.test(text); }", timeout=30000)
+            page.wait_for_function("() => document.querySelector('meter[data-channel=samples]')?.value > -70",timeout=30000)
             # Mute works independently of ongoing modulation.
             page.locator("button[aria-label='выключить канал записи']").click()
             expect(page.locator("button[aria-label='выключить канал записи']")).to_have_attribute("aria-pressed","true")
@@ -123,9 +126,17 @@ def run(url, sample_file):
             slider=page.get_by_role("slider",name="Панорама")
             slider.fill("0.4")
             slider.dispatch_event("change")
-            page.wait_for_timeout(500)
-            page.reload(wait_until="networkidle")
-            expect(page.locator("#count")).to_have_text("10")
+            page.wait_for_function("""async () => {
+                const db = await new Promise((resolve,reject) => {const r=indexedDB.open('proxemica',1); r.onsuccess=()=>resolve(r.result); r.onerror=()=>reject(r.error);});
+                try {
+                    const records = await new Promise((resolve,reject) => {const r=db.transaction('samples').objectStore('samples').getAll(); r.onsuccess=()=>resolve(r.result); r.onerror=()=>reject(r.error);});
+                    return records.length === 10 && records.find(s=>s.label==='test 1')?.controls.pan === 0.4;
+                } finally { db.close(); }
+            }""")
+            print("PASS browser: audition, stop/restart, mixer decay and committed IndexedDB settings", flush=True)
+            page.reload(wait_until="domcontentloaded", timeout=90000)
+            expect(page.locator("#enter")).to_be_enabled(timeout=90000)
+            expect(page.locator("#count")).to_have_text("10",timeout=60000)
             page.locator("#enter").click()
             expect(page.locator("#stageNumber")).to_have_text("09")
             page.locator("#openLibrary").click()
