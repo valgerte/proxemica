@@ -65,6 +65,8 @@ def run(url, sample_file):
             page.goto(url, wait_until="domcontentloaded", timeout=90000)
             expect(page.locator("#enter")).to_be_enabled()
             expect(page.locator("#webglFallback")).to_be_hidden()
+            expect(page.locator(".brand")).to_have_text("проксемика")
+            assert page.locator(".brand").evaluate("(e)=>getComputedStyle(e).fontFamily.includes('Geologica') && getComputedStyle(e).borderRadius === '50%' && getComputedStyle(e).borderTopWidth === '1px'")
             page.screenshot(path=str(screenshots/"01-start.png"))
             page.evaluate("""() => {const real=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
               navigator.mediaDevices.getUserMedia=(options)=>{navigator.mediaDevices.getUserMedia=real;return Promise.reject(new Error("denied"));};}""")

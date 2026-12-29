@@ -43,9 +43,8 @@ input[type=checkbox]{accent-color:var(--ink)}
 #app{position:relative;height:100dvh;pointer-events:none}
 #app button,#app a,#app input,#app select,#app dialog,.dock-section,.detail{pointer-events:auto}
 .topbar{position:absolute;inset:0 0 auto;z-index:3;padding:24px 28px}
-.brand{position:absolute;left:50%;top:46dvh;transform:translate(-50%,-50%);width:clamp(240px,45vw,580px);color:var(--ink);display:block;text-decoration:none;transition:top .55s cubic-bezier(.2,.7,.2,1),left .55s cubic-bezier(.2,.7,.2,1),width .55s cubic-bezier(.2,.7,.2,1),transform .55s cubic-bezier(.2,.7,.2,1)}
-.brand svg{display:block;width:100%;height:auto;overflow:visible}
-.entered .brand{top:29px;left:28px;width:clamp(140px,16vw,216px);transform:none}
+.brand{position:absolute;left:50%;top:46dvh;transform:translate(-50%,-50%);color:var(--ink);display:flex;align-items:center;justify-content:center;text-decoration:none;font-family:Geologica,"Golos Text",system-ui,sans-serif;font-size:clamp(28px,6.1vw,80px);font-weight:400;letter-spacing:-.025em;border:1px solid currentColor;border-radius:50%;padding:.18em .65em .24em;line-height:1.15;white-space:nowrap;transition:top .55s cubic-bezier(.2,.7,.2,1),left .55s cubic-bezier(.2,.7,.2,1),font-size .55s cubic-bezier(.2,.7,.2,1),transform .55s cubic-bezier(.2,.7,.2,1)}
+.entered .brand{top:29px;left:28px;font-size:clamp(18px,2.4vw,33px);transform:none}
 .top-tools{display:flex;align-items:center;justify-content:center;position:relative}
 .theme-control{display:flex;align-items:center;gap:10px;font-size:12px;pointer-events:auto;color:var(--ink-muted)}
 .theme-control select{font-size:14px;color:var(--ink);min-width:142px}
@@ -170,7 +169,7 @@ dialog audio{width:100%;margin-bottom:16px}
 }
 @media(max-width:680px){
   .topbar{padding:16px 12px}
-  .entered .brand{top:18px;left:12px;width:132px}
+  .entered .brand{top:18px;left:12px;font-size:18px}
   .top-tools{justify-content:flex-end;gap:5px;flex-wrap:wrap}
   .theme-control select{min-width:125px;max-width:155px;font-size:12px}
   .navigation{position:static}
@@ -202,6 +201,6 @@ dialog audio{width:100%;margin-bottom:16px}
   .effect button{font-size:9px}
   #notice{top:57px;right:10px}
 }
-@media(max-width:390px){.entered .brand{width:112px}.theme-control select{min-width:132px;max-width:145px;font-size:11px}.navigation{gap:2px}.transport-main{grid-template-columns:30px minmax(40px,1fr) 81px}.capture button{font-size:10px}.quick-effects .effect button{font-size:8px}}
-@media(max-width:365px){.entered .brand{width:93px}.theme-control select{min-width:120px;max-width:130px}.navigation button{font-size:9px}}
+@media(max-width:390px){.entered .brand{font-size:15px}.theme-control select{min-width:132px;max-width:145px;font-size:11px}.navigation{gap:2px}.transport-main{grid-template-columns:30px minmax(40px,1fr) 81px}.capture button{font-size:10px}.quick-effects .effect button{font-size:8px}}
+@media(max-width:365px){.entered .brand{font-size:13px}.theme-control select{min-width:120px;max-width:130px}.navigation button{font-size:9px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
