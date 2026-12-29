@@ -89,7 +89,11 @@ function syncTransport() {
   $("randomScore").toggleAttribute("data-pending", scope === "global" && globalPending);
   $("randomScore").disabled = scope === "local" && !selected;
   $("autoScore").disabled = scope === "local" && !selected;
-  $("autoScore").setAttribute("aria-pressed", String(scope === "local" ? Boolean(selected?.auto) : globalAuto));
+  const autoOn=scope==="local"?Boolean(selected?.auto):globalAuto;
+  $("autoScore").setAttribute("aria-pressed",String(autoOn));
+  $("autoScore").textContent=autoOn?"Авто · вкл":"Авто";
+  $("autoScore").title=autoOn?"Выключить автоматическое изменение звука (A)":"Включить автоматическое изменение звука (A)";
+  $("randomScore").title=scope==="local"?"Одна новая вариация следа (V)":"Одна новая вариация со следующего цикла (V)";
   const chooser=$("scope");
   const parts=samples.map(s=>s.part).sort((a,b)=>a-b);
   const choices=parts.join(",");
@@ -226,7 +230,11 @@ function toggleAuto() {
   if (scope === "local") {
     if (!selected) return;
     selected.auto = !selected.auto; engine.update(selected); persist(selected);
-  } else { globalAuto = !globalAuto; composition?.setAuto(globalAuto); }
+    notify(selected.auto?"Авто: звучание следа меняется само":"Авто следа выключено");
+  } else {
+    globalAuto = !globalAuto; composition?.setAuto(globalAuto);
+    notify(globalAuto?"Авто: музыка развивается сама":"Авто композиции выключено");
+  }
   syncTransport();
 }
 $("randomScore").onclick = queueRandom;
@@ -331,7 +339,7 @@ function renderTraceControls() {
   const trace=scope==="local"?selected:null;
   $("traceControls").hidden=!trace;
   traceRoot.render(trace?createElement(TraceControls,{trace,
-    onControl:(key,value)=>{trace.controls[key]=value;engine.update(trace);persist(trace);renderTraceControls();renderEffects();},
+    onControl:(key,value)=>{trace.controls[key]=value;if(key==="pitch")trace.controls.pitchOn=true;engine.update(trace);persist(trace);renderTraceControls();renderEffects();},
     onSequence:(key,value)=>{trace.sequence[key]=value;persist(trace);renderTraceControls();},
     onDelete:()=>void deleteSample(trace),
   }):null);
