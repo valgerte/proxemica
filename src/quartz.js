@@ -1,104 +1,59 @@
-import { Color, DoubleSide, TextureLoader, MirroredRepeatWrapping } from 'three';
-
+import { Color, DoubleSide, TextureLoader, MirroredRepeatWrapping, Vector4 } from 'three';
+import { GRADIENT_GLSL } from './palette.js';
 let inclusionMap;
 function getInclusionMap() {
-  if (!inclusionMap) {
-    inclusionMap = new TextureLoader().load(new URL('./textures/quartz-inclusions.jpg', import.meta.url).href);
-    inclusionMap.wrapS = inclusionMap.wrapT = MirroredRepeatWrapping;
+  if(!inclusionMap){
+    inclusionMap=new TextureLoader().load(new URL('./textures/quartz-inclusions.jpg',import.meta.url).href);
+    inclusionMap.wrapS=inclusionMap.wrapT=MirroredRepeatWrapping;
   }
   return inclusionMap;
 }
-
-export function createQuartzMaterial(template, polished = false) {
-  const material = template.clone();
-  material.onBeforeCompile = shader => {
-    shader.uniforms.quartzInclusions = { value: getInclusionMap() };
-    shader.uniforms.quartzScale = { value: polished ? 1.65 : 0.85 };
-    shader.uniforms.quartzPeach = { value: new Color('#efbd9f') };
-    shader.uniforms.quartzRose = { value: new Color('#b87982') };
-    shader.uniforms.quartzLavender = { value: new Color('#cbb9d6') };
-    shader.uniforms.quartzMilk = { value: new Color('#fae8db') };
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 quartzPosition;')
-      .replace('#include <begin_vertex>', `
-        #include <begin_vertex>
-        quartzPosition = position + modelMatrix[3].xyz;
-      `);
-    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `
+export function createQuartzMaterial(template,gradient=null){
+  const material=template.clone();
+  const reveal={value:0}, audio={value:new Vector4()}, highlight={value:0};
+  material.userData={reveal,audio,highlight};
+  material.customProgramCacheKey=()=> 'proxemica-quartz-v2';
+  material.onBeforeCompile=shader=>{
+    Object.assign(shader.uniforms,{architectureGradient:{value:gradient},mineralTexture:{value:getInclusionMap()},revealProgress:reveal,traceSignal:audio,traceHighlight:highlight});
+    shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vArchitecture;')
+      .replace('#include <begin_vertex>','#include <begin_vertex>\nvArchitecture=(modelMatrix*vec4(position,1.0)).xyz;');
+    shader.fragmentShader=shader.fragmentShader.replace('#include <common>',`
       #include <common>
-      varying vec3 quartzPosition;
-      uniform sampler2D quartzInclusions;
-      uniform float quartzScale;
-      uniform vec3 quartzPeach;
-      uniform vec3 quartzRose;
-      uniform vec3 quartzLavender;
-      uniform vec3 quartzMilk;
-
-      float quartzHash(vec3 p) {
-        p = fract(p * 0.3183099 + vec3(0.13, 0.37, 0.73));
-        p *= 17.0;
-        return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
-      }
-
-      float quartzNoise(vec3 p) {
-        vec3 i = floor(p);
-        vec3 f = fract(p);
-        vec3 u = f * f * (3.0 - 2.0 * f);
-        return mix(
-          mix(mix(quartzHash(i), quartzHash(i + vec3(1,0,0)), u.x),
-              mix(quartzHash(i + vec3(0,1,0)), quartzHash(i + vec3(1,1,0)), u.x), u.y),
-          mix(mix(quartzHash(i + vec3(0,0,1)), quartzHash(i + vec3(1,0,1)), u.x),
-              mix(quartzHash(i + vec3(0,1,1)), quartzHash(i + vec3(1,1,1)), u.x), u.y), u.z);
-      }
-
-    `).replace('#include <color_fragment>', `
+      varying vec3 vArchitecture;
+      uniform sampler2D architectureGradient,mineralTexture;
+      uniform float revealProgress,traceHighlight;
+      uniform vec4 traceSignal;
+      ${GRADIENT_GLSL}
+      `).replace('#include <color_fragment>',`
       #include <color_fragment>
-      vec3 mineralPoint = quartzPosition * quartzScale;
-      float mass = quartzNoise(mineralPoint * 0.61);
-      float drift = quartzNoise(mineralPoint * 1.37 + vec3(2.1, 8.3, 5.2));
-      vec3 growth = mineralPoint + vec3(drift, mass, mass - drift) * 0.72;
-      float broadCloud = quartzNoise(growth * 1.2);
-      float cloud = mix(broadCloud, mass, 0.42);
-      float pockets = quartzNoise(growth * 3.8 + vec3(11.0, 3.0, 2.0));
-      float detail = quartzNoise(growth * 11.5 + vec3(3.0, 7.0, 1.0));
-      float grains = 0.51 * cloud + 0.35 * pockets + 0.14 * detail;
-      vec3 deposit = mix(quartzRose, quartzPeach, smoothstep(0.20, 0.78, cloud));
-      deposit = mix(deposit, quartzLavender, 0.58 * smoothstep(0.57, 0.81, pockets));
-      // Oblique sections through the photographic grain avoid UV seams on the bevels.
-      vec2 section = vec2(dot(mineralPoint, vec3(.34,.08,.23)), dot(mineralPoint, vec3(-.12,.39,.19)));
-      vec2 strata = texture2D(quartzInclusions, section + drift * .09).rg;
-      float farLayer = texture2D(quartzInclusions, section.yx * .71 + vec2(.37,.19)
-          + normalize(vViewPosition).xy * .055).r;
-      float inclusions = smoothstep(.40,.76,.48 * strata.r + .30 * farLayer + .22 * cloud);
-      float wisps = smoothstep(.57,.84,strata.g) * smoothstep(.31,.66,pockets);
-      deposit = mix(deposit, quartzLavender, .45 * smoothstep(.44,.67,mass) * (1.0 - inclusions));
-      float milk = clamp(.58 * inclusions + .37 * wisps + .13 * smoothstep(.52,.67,grains), 0.0, .88);
-      diffuseColor.rgb *= mix(deposit, quartzMilk, milk);
-    `).replace('#include <roughnessmap_fragment>', `
+      vec3 p=vArchitecture;
+      float deposits=spatialNoise(p*2.1);
+      float micro=spatialNoise(p*11.1);
+      float fragments=spatialNoise(p*.64)*.48+deposits*.40+micro*.12;
+      float growth=smoothstep(.40,.98,revealProgress);
+      // Local crystalline fronts rather than an opacity tween for the whole mesh.
+      if(fragments > growth*1.14 || (revealProgress>.98 && fragments>.775 && micro>.57))discard;
+      vec3 sourceColor=texture2D(architectureGradient,architectureUV(p)).rgb;
+      vec2 section=vec2(dot(p,vec3(.34,.08,.23)),dot(p,vec3(-.12,.39,.19)));
+      float grain=texture2D(mineralTexture,section*.9).r;
+      float internal=mix(deposits,grain,.48);
+      float glint=smoothstep(.91,.995,micro)*smoothstep(.43,.76,internal);
+      diffuseColor.rgb=sourceColor*(.84+.16*internal);
+      `).replace('#include <roughnessmap_fragment>',`
       #include <roughnessmap_fragment>
-      roughnessFactor = clamp(roughnessFactor + inclusions * 0.04, 0.0, 1.0);
-    `);
+      roughnessFactor=clamp(roughnessFactor+(internal-.48)*.24,.09,.43);
+      `).replace('#include <emissivemap_fragment>',`
+      #include <emissivemap_fragment>
+      totalEmissiveRadiance+=sourceColor*(.16+.14*internal+.14*glint+traceSignal.y*.055+traceSignal.w*.03+traceHighlight*.105);
+      `);
   };
-
-  if (polished) {
-    material.roughness = 0.11;
-    material.transmission = 0.23;
-    material.thickness = 0.85;
-  }
   return material;
 }
-
-export const quartzSurface = {
-  color: 0xffffff,
-  roughness: 0.19,
-  transmission: 0.22,
-  thickness: 1.3,
-  attenuationColor: '#f4cdbd',
-  attenuationDistance: 3.5,
-  ior: 1.53,
-  clearcoat: 0.78,
-  clearcoatRoughness: 0.14,
-  iridescence: 0.035,
-  side: DoubleSide,
-  transparent: true,
+// Neutral environment and the same color texture as the scanning particles.
+export const quartzSurface={
+  color:new Color('#ffffff'),roughness:.27,transmission:.36,thickness:1.55,
+  attenuationColor:new Color('#fffaf7'),attenuationDistance:9,
+  ior:1.45,clearcoat:.65,clearcoatRoughness:.20,iridescence:.025,
+  metalness:0,specularIntensity:.40,envMapIntensity:.65,
+  side:DoubleSide,transparent:false,opacity:1,
 };
