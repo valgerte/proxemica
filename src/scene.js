@@ -6,7 +6,7 @@ export const PARTS=['Стены и опоры','Своды','Пол','Площа
 const GEOMETRY_NAMES=['Дальние стены','Окна и опоры','Своды','Пол и площадка','Передние колонны','Входной портал','Центральный купол','Башни','Мосты'];
 const TRACE_BY_GEOMETRY=[0,0,1,2,4,4,5,5,5];
 export class World{
- constructor(canvas,onSelect){this.canvas=canvas;this.onSelect=onSelect;this.parts=[];this.entered=false;this.exterior=false;this.reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;this.scene=new THREE.Scene();this.scene.fog=new THREE.FogExp2('#efd4cd',.006);this.renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:true});this.renderer.setPixelRatio(Math.min(devicePixelRatio,1.75));this.renderer.setSize(innerWidth,innerHeight);this.renderer.toneMapping=THREE.ACESFilmicToneMapping;this.renderer.toneMappingExposure=1.11;this.camera=new THREE.PerspectiveCamera(48,innerWidth/innerHeight,.1,250);this.camera.position.set(0,6,-8);this.target=new THREE.Vector3(0,6,-12);const pm=new THREE.PMREMGenerator(this.renderer),room=new RoomEnvironment();this.env=pm.fromScene(room).texture;this.scene.environment=this.env;room.dispose();pm.dispose();this.scene.add(new THREE.HemisphereLight('#fff6ef','#ae8296',2.4));const light=new THREE.DirectionalLight('#ffdfce',3.3);light.position.set(-12,20,10);this.scene.add(light);const fill=new THREE.DirectionalLight('#d8c6df',1.8);fill.position.set(14,10,-8);this.scene.add(fill);this.base=new THREE.MeshPhysicalMaterial(quartzSurface);this.build();this.ray=new THREE.Raycaster();this.pointer=new THREE.Vector2();this.handleClick=e=>{if(!this.entered)return;this.pointer.set(e.clientX/innerWidth*2-1,-e.clientY/innerHeight*2+1);this.ray.setFromCamera(this.pointer,this.camera);const hit=this.ray.intersectObjects([...this.parts.flatMap(p=>p.progress>.6?p.solid.children:[]), ...(this.platform.progress>.6?this.platform.solid.children:[])],true)[0];if(hit){let o=hit.object;while(o.parent&&o.userData.trace===undefined&&o.userData.part===undefined)o=o.parent;this.onSelect(o.userData.trace ?? TRACE_BY_GEOMETRY[o.userData.part])}};canvas.addEventListener('click',this.handleClick);this.handleResize=()=>{this.camera.aspect=innerWidth/innerHeight;this.camera.updateProjectionMatrix();this.renderer.setSize(innerWidth,innerHeight)};window.addEventListener('resize',this.handleResize);this.clock=new THREE.Clock();this.animate()}
+ constructor(canvas,onSelect){this.canvas=canvas;this.onSelect=onSelect;this.parts=[];this.entered=false;this.exterior=false;this.reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;this.scene=new THREE.Scene();this.scene.fog=new THREE.FogExp2('#efd4cd',.006);this.renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:true});this.renderer.setPixelRatio(Math.min(devicePixelRatio,1.75));this.renderer.setSize(innerWidth,innerHeight);this.renderer.toneMapping=THREE.ACESFilmicToneMapping;this.renderer.toneMappingExposure=1.11;this.camera=new THREE.PerspectiveCamera(48,innerWidth/innerHeight,.1,250);this.camera.position.set(0,6,-8);this.target=new THREE.Vector3(0,6,-12);const pm=new THREE.PMREMGenerator(this.renderer),room=new RoomEnvironment();this.env=pm.fromScene(room).texture;this.scene.environment=this.env;room.dispose();pm.dispose();this.scene.add(new THREE.HemisphereLight('#fff6ef','#ae8296',2.4));const light=new THREE.DirectionalLight('#ffdfce',3.3);light.position.set(-12,20,10);this.scene.add(light);const fill=new THREE.DirectionalLight('#d8c6df',1.8);fill.position.set(14,10,-8);this.scene.add(fill);this.base=new THREE.MeshPhysicalMaterial(quartzSurface);this.build();this.ray=new THREE.Raycaster();this.pointer=new THREE.Vector2();this.handleClick=e=>{if(!this.entered)return;this.pointer.set(e.clientX/innerWidth*2-1,-e.clientY/innerHeight*2+1);this.ray.setFromCamera(this.pointer,this.camera);const hit=this.ray.intersectObjects([...this.parts.flatMap(p=>p.progress>.6?p.solid.children:[]), ...(this.platform.progress>.6?this.platform.solid.children:[])],true)[0];if(hit){let o=hit.object;while(o.parent&&o.userData.trace===undefined&&o.userData.part===undefined)o=o.parent;this.onSelect(o.userData.trace ?? TRACE_BY_GEOMETRY[o.userData.part])}};canvas.addEventListener('click',this.handleClick);this.handleResize=()=>{this.camera.aspect=innerWidth/innerHeight;this.camera.updateProjectionMatrix();this.renderer.setSize(innerWidth,innerHeight);this.dirty=true};window.addEventListener('resize',this.handleResize);this.clock=new THREE.Clock();this.dirty=true;this.lastRender=-1;this.animate()}
  mesh(g,geo,x=0,y=0,z=0,scale){const m=new THREE.Mesh(geo,createQuartzMaterial(this.base));m.position.set(x,y,z);if(scale)m.scale.set(...scale);g.add(m);return m}
  column(g,x,z,h=9){const pts=[];for(let i=0;i<=24;i++){const y=i/24*h,r=.3+.35*Math.exp(-y*2)+.5*(y/h)**7;pts.push(new THREE.Vector2(r,y))}this.mesh(g,new THREE.LatheGeometry(pts,28),x,0,z);this.mesh(g,new THREE.CylinderGeometry(.8,.92,.3,40),x,.15,z)}
  arch(g,x,z,w=5,h=9,rotation=0){const pts=[];for(let i=0;i<=40;i++){const a=Math.PI-i/40*Math.PI;pts.push(new THREE.Vector3(Math.cos(a)*w/2,h-w/2+Math.sin(a)*w/2,0))}const m=this.mesh(g,new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts),48,.27,12,false),x,0,z);m.rotation.y=rotation}
@@ -56,9 +56,10 @@ export class World{
      part.target = this.entered && indices.includes(TRACE_BY_GEOMETRY[index]) ? 1 : 0;
    });
    this.platform.target = this.entered && indices.includes(3) ? 1 : 0;
+   this.dirty=true;
  }
- enter(){this.entered=true}
- wide(value){this.exterior=value}
+ enter(){this.entered=true;this.dirty=true}
+ wide(value){this.exterior=value;this.dirty=true}
  dispose(){cancelAnimationFrame(this.frame);this.canvas.removeEventListener("click",this.handleClick);window.removeEventListener("resize",this.handleResize);this.scene.traverse(o=>{o.geometry?.dispose();for(const m of Array.isArray(o.material)?o.material:[o.material])m?.dispose()});this.base.dispose();this.env.dispose();this.renderer.dispose()}
  animate(){
    this.frame = requestAnimationFrame(() => this.animate());
@@ -77,10 +78,19 @@ export class World{
        part.progress = Math.abs(remaining) <= step
          ? part.target
          : part.progress + Math.sign(remaining) * step;
-       paintReveal(part);
+       paintReveal(part); this.dirty=true;
      }
      earlierPartsPending ||= batchPending;
    }
    const outside = this.exterior;
-   const dest=!this.entered?new THREE.Vector3(0,6,-7):outside?new THREE.Vector3(25,16,45):new THREE.Vector3(0,5.5,15);this.camera.position.lerp(dest,this.reduce?1:1-Math.exp(-dt*.65));const look=this.entered&&outside?new THREE.Vector3(0,6,-2):new THREE.Vector3(0,6,-12);this.target.lerp(look,1-Math.exp(-dt*.65));this.camera.lookAt(this.target);this.renderer.render(this.scene,this.camera)}
+   const dest=!this.entered?new THREE.Vector3(0,6,-7):outside?new THREE.Vector3(25,16,45):new THREE.Vector3(0,5.5,15);
+   const look=this.entered&&outside?new THREE.Vector3(0,6,-2):new THREE.Vector3(0,6,-12);
+   const easing=this.reduce?1:1-Math.exp(-dt*.65);
+   if(this.camera.position.distanceToSquared(dest)>.0001||this.target.distanceToSquared(look)>.0001){
+     this.camera.position.lerp(dest,easing);this.target.lerp(look,easing);this.camera.lookAt(this.target);this.dirty=true;
+   }
+   // The scene is static when the camera and reveal are settled. Do not send
+   // identical expensive frames to WebGL; audio has its own independent clock.
+   if(this.dirty && time-this.lastRender>=1/30){this.renderer.render(this.scene,this.camera);this.dirty=false;this.lastRender=time}
+ }
 }

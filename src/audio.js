@@ -270,6 +270,12 @@ export class SoundEngine {
     return {master:levelOf(this.masterMeter),samples:levelOf(this.sampleMeter),bass:band(0,8),mid:band(8,70),high:band(70,256)};
   }
 
+  closeForNavigation() {
+    this.epoch++; this.scoreRunning=false; this.loading.clear();
+    // Closing the audio context releases native processing without blocking
+    // pagehide on individual scheduled sources.
+    try { Promise.resolve(Tone.getContext().close()).catch(()=>{}); } catch { /* document teardown owns the context */ }
+  }
   dispose() {
     this.stop();
     this.loading.clear();

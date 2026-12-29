@@ -542,15 +542,18 @@ document.addEventListener("change",event=>{if(entered && event.isTrusted) touch(
 window.addEventListener("pagehide", (event) => {
   if (world) cancelAnimationFrame(world.frame);
   capture.cancel();
-  stopScore(false);
-  clearPreview();
-  if (!event.persisted) {
-    clearInterval(sampleTimer);
-    clearInterval(debugTimer); clearInterval(expiryTimer);
-    engine.dispose(); world?.dispose?.();
+  if (event.persisted) {
+    // BFCache retains this document: stop the instrument but keep reusable nodes.
+    stopScore(false); clearPreview();
+  } else {
+    // The browser is destroying this document. Do not synchronously traverse
+    // thousands of GPU resources or dispose granular clocks during navigation.
+    // The document owns these resources; the browser reclaims them on teardown.
+    clearInterval(sampleTimer); clearInterval(debugTimer); clearInterval(expiryTimer);
+    engine.closeForNavigation();
+    if (previewURL) URL.revokeObjectURL(previewURL);
   }
 });
-
 window.addEventListener("pageshow", (event) => {
   if (event.persisted) void checkSession();
   if (event.persisted && world) {

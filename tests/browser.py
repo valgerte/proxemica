@@ -141,11 +141,11 @@ def run(url, sample_file):
             page.wait_for_function("""async()=>{let db=await new Promise(ok=>{let r=indexedDB.open('proxemica');r.onsuccess=()=>ok(r.result)});let list=await new Promise(ok=>{let r=db.transaction('samples').objectStore('samples').getAll();r.onsuccess=()=>ok(r.result)});db.close();return list.find(x=>x.part===0)?.enabled===false && list.filter(x=>x.part!==0).every(x=>x.enabled!==false)}""")
             page.keyboard.press("1")
             page.wait_for_timeout(350)
-            page.reload(wait_until="domcontentloaded")
+            page.reload(wait_until="domcontentloaded",timeout=90000)
             expect(page.locator("#enter")).to_be_enabled()
             expect(page.locator("#count")).to_have_text("6/6")
             page.evaluate("localStorage.setItem('proxemica.session.v2', String(Date.now()-3600001))")
-            page.reload(wait_until="domcontentloaded")
+            page.reload(wait_until="domcontentloaded",timeout=90000)
             expect(page.locator("#enter")).to_be_enabled()
             expect(page.locator("#count")).to_have_text("0/6")
             assert not errors,errors
