@@ -51,6 +51,7 @@ export class SoundEngine {
     this.scoreBus.connect(this.sampleMeter);
     this.muted = false;
     this.samplesMuted = false;
+    this.samplesTrim = 0;
     this.scoreRunning = false;
     this.active = new Map();
   }
@@ -140,7 +141,7 @@ export class SoundEngine {
 
   beginScore() {
     this.scoreRunning = true;
-    this.scoreBus.gain.rampTo(this.samplesMuted ? 0 : 1, 0.04);
+    this.updateScoreGain(0.04);
   }
 
   playAt(event, frame, time) {
@@ -203,7 +204,16 @@ export class SoundEngine {
 
   muteSamples(value) {
     this.samplesMuted = Boolean(value);
-    this.scoreBus.gain.rampTo(this.scoreRunning && !this.samplesMuted ? 1 : 0, 0.03);
+    this.updateScoreGain(0.03);
+  }
+
+  setSamplesTrim(value) {
+    this.samplesTrim = Number.isFinite(value) ? Math.min(0, Math.max(-24, value)) : 0;
+    this.updateScoreGain(0.08);
+  }
+
+  updateScoreGain(seconds) {
+    this.scoreBus.gain.rampTo(this.scoreRunning && !this.samplesMuted ? Tone.dbToGain(this.samplesTrim) : 0, seconds);
   }
 
   levels() {

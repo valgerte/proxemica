@@ -81,7 +81,7 @@ export function createMineralLayer(output) {
 export function createComposition(
   output,
   { onSampleStep, onSampleModulation, onVariation, getSamples = () => [],
-    auto = false, randomPending = false, exterior = false, parts = 0, random = Math.random } = {},
+    auto = false, randomPending = false, exterior = false, parts = 0, live, random = Math.random } = {},
 ) {
   const mix = new Tone.Volume(-8).connect(output);
   const echo = new Tone.FeedbackDelay({ delayTime: 0.81, feedback: 0.27, wet: 1 });
@@ -120,7 +120,7 @@ export function createComposition(
   const transport = Tone.getTransport();
   transport.bpm.value = 60 / PULSE_SECONDS;
   transport.position = 0;
-  const performance = createPerformance(phrases.length, random, { auto, randomPending, exterior, parts });
+  const performance = createPerformance(phrases.length, random, { auto, randomPending, exterior, parts, live });
   let tick = 0;
   let playing = true;
   let plan = [];
@@ -136,7 +136,7 @@ export function createComposition(
     const space = clamp(profile.halo + form.space * 0.18 + mod.spaceOffset, 0.10, 0.62);
     const set = (id, p, sendFactor) => channels[id].set({
       pan: clamp(p * spread + pan * (id === "string" ? -1 : 1), -0.85, 0.85),
-      volume: form.levels[id],
+      volume: clamp(form.levels[id] + frame.live.trims[id], -60, 0),
       echo: echo * sendFactor, halo: space * sendFactor,
     }, time);
     set("keys", -0.28, 0.82);
@@ -168,11 +168,15 @@ export function createComposition(
       const velocity = 0.35 + form.energy * 0.19;
       if (profile.keys.includes(step)) {
         const notes = step === 0 ? [keys[0], keys[2]] : [keys[1]];
-        notes.forEach((note, i) => piano.triggerAttackRelease(note, 1.85, time + i * 0.14, velocity * (i ? 0.8 : 1)));
+        const nextStep = profile.keys.find((s) => s > step) ?? PULSES_PER_PHRASE;
+        const duration = Math.min(1.85, (nextStep - step) * PULSE_SECONDS - 0.18);
+        notes.forEach((note, i) => piano.triggerAttackRelease(note, duration, time + i * 0.14, velocity * (i ? 0.8 : 1)));
         events.keys += notes.length;
       }
       if (profile.strings.includes(step)) {
-        guqin.triggerAttackRelease(string, 1.05, time, velocity);
+        const nextStep = profile.strings.find((s) => s > step) ?? PULSES_PER_PHRASE;
+        const duration = Math.min(1.05, (nextStep - step) * PULSE_SECONDS - 0.08);
+        guqin.triggerAttackRelease(string, duration, time, velocity);
         events.string++;
       }
       if (profile.breaths.includes(step)) {
@@ -183,7 +187,7 @@ export function createComposition(
         events.breath++;
       }
       if (profile.mineral.includes(step)) {
-        mineral.hit(time, keys[2], velocity, frame.phraseNumber % 4 === 2);
+        mineral.hit(time, keys[2], velocity, frame.phraseNumber % 4 === 2 && step === profile.mineral[0]);
         events.mineral++;
       }
       for (const sample of plan.filter((item) => item.step === step)) {
@@ -199,6 +203,7 @@ export function createComposition(
     randomize: () => performance.randomize(),
     setAuto: (value) => performance.setAuto(value),
     setContext: (context) => performance.setContext(context),
+    setLiveSettings: (settings) => performance.setLiveSettings(settings),
     mute: (id, value) => channels[id]?.mute(value),
     snapshot() {
       const now = Tone.immediate();

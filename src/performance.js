@@ -3,6 +3,7 @@ import {
   PULSES_PER_PHRASE, PULSE_SECONDS, CONTROL_DIVISION, createConductor,
 } from "./conductor.js";
 import { createModulation } from "./modulation.js";
+import { applyPatterns, normalizeLiveSettings } from "./live-settings.js";
 export { PULSES_PER_PHRASE, PULSE_SECONDS } from "./conductor.js";
 
 // Authored base grid. Variations maintain the pulse and a reliable downbeat.
@@ -43,8 +44,9 @@ export function createPerformance(phraseCount, random = Math.random, context = {
   if (!Number.isInteger(phraseCount) || phraseCount < 2)
     throw new RangeError("Two or more phrases are required");
   const seed = Math.floor(clamp(random(), 0, 0.999999999) * 4294967296) >>> 0;
-  const conductor = createConductor(context);
-  const modulation = createModulation(seed, context.auto);
+  let live = normalizeLiveSettings(context.live);
+  const conductor = createConductor({ ...context, density: live.density });
+  const modulation = createModulation(seed, context.auto, live.depths);
   let phraseIndex = -1;
   let auto = Boolean(context.auto);
   let pending = Boolean(context.randomPending);
@@ -66,18 +68,19 @@ export function createPerformance(phraseCount, random = Math.random, context = {
       profileSeed = seed ^ Math.imul(serial, 0x85ebca6b);
     } else {
       phraseIndex = (phraseIndex + 1) % phraseCount;
-      if (auto && changedHold) {
+      if (auto && live.autoRhythm && changedHold) {
         serial++;
         profileSeed = seed ^ Math.floor(mod.hold * 2147483647);
       }
     }
     // The chosen rhythmic character persists until Random or the next held Auto value.
-    currentProfile = generateProfile(profileSeed, serial, form.density, auto || serial > 0);
+    const generatedProfile = generateProfile(profileSeed, serial, form.density, (auto && live.autoRhythm) || serial > 0);
+    currentProfile = applyPatterns(generatedProfile, live.patterns);
     pending = false;
     lastHoldSlot = holdSlot;
     phraseCountPlayed = phraseNumber + 1;
     return {
-      phraseIndex, profile: currentProfile, profileIndex: serial,
+      phraseIndex, profile: currentProfile, generatedProfile, manualPatterns: live.patterns, profileIndex: serial,
       wasRandom, auto, seed,
     };
   }
@@ -90,6 +93,13 @@ export function createPerformance(phraseCount, random = Math.random, context = {
       if (auto) lastHoldSlot = -1;
     },
     setContext: conductor.setContext,
+    setLiveSettings(value) {
+      const next = normalizeLiveSettings(value);
+      if (!live.autoRhythm && next.autoRhythm) lastHoldSlot = -1;
+      live = next;
+      conductor.setContext({ density: live.density });
+      modulation.setDepths(live.depths);
+    },
     // Called at 10 Hz from the same audio transport as musical events.
     tick(controlTick) {
       const position = controlTick / CONTROL_DIVISION;
@@ -102,7 +112,7 @@ export function createPerformance(phraseCount, random = Math.random, context = {
       const mod = modulation.compute(position);
       if (boundary || !variation) variation = next(form, mod, phraseNumber);
       return {
-        ...variation, form, mod, pulse, step, phraseNumber, onPulse, boundary,
+        ...variation, form, mod, live, pulse, step, phraseNumber, onPulse, boundary,
         pending, auto, wasRandom: boundary && variation.wasRandom,
       };
     },

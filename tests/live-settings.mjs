@@ -1,0 +1,73 @@
+import assert from "node:assert/strict";
+import {
+  defaultLiveSettings, normalizeLiveSettings, normalizePattern, togglePatternStep, samePattern,
+  MAX_MANUAL_STEPS, applyPatterns, loadLiveSettings, saveLiveSettings,
+} from "../src/live-settings.js";
+import { createPerformance, generateProfile } from "../src/performance.js";
+import { PULSES_PER_PHRASE, CONTROL_DIVISION } from "../src/conductor.js";
+import { createModulation } from "../src/modulation.js";
+
+assert.deepEqual(normalizePattern([3,3,1,16,-1,1.5,"2"]),[1,3]);
+assert.equal(normalizePattern(null),null);
+assert.deepEqual(normalizePattern([]),[]);
+assert.equal(normalizePattern(Array.from({length:16},(_,i)=>i)).length,MAX_MANUAL_STEPS);
+assert.deepEqual(togglePatternStep(null,[0,8],3),[0,3,8]);
+assert.deepEqual(togglePatternStep([0,8],[],0),[8]);
+assert.deepEqual(togglePatternStep([3],[],3),[]);
+assert.equal(samePattern(null,[]),false);
+assert.ok(samePattern([1,4],[1,4]));
+const settings=normalizeLiveSettings({density:12,depths:{pan:-5,filter:NaN},trims:{keys:2,samples:-50},patterns:{keys:[13,1,1]}});
+assert.equal(settings.density,1);
+assert.deepEqual(settings.depths,{pan:0,filter:1,drift:1});
+assert.equal(settings.trims.keys,0);
+assert.equal(settings.trims.samples,-24);
+assert.deepEqual(settings.patterns.keys,[1,13]);
+const profile=generateProfile(12,1,0.65,true);
+const originalKeys=[...profile.keys];
+const changed=applyPatterns(profile,{keys:[2,7],string:[]});
+assert.deepEqual(changed.keys,[2,7]);
+assert.deepEqual(changed.strings,[]);
+assert.deepEqual(profile.keys,originalKeys);
+assert.deepEqual(changed.sampleSlots,profile.sampleSlots);
+const interval=PULSES_PER_PHRASE*CONTROL_DIVISION;
+const score=createPerformance(8,()=>0.2,{auto:true});
+const initial=score.tick(0);
+const requested=normalizeLiveSettings({patterns:{keys:[2,7],breath:[]},density:1,depths:{pan:0},trims:{keys:-9},autoRhythm:false});
+score.setLiveSettings(requested);
+score.randomize();
+for(let i=1;i<interval;i++){
+  const frame=score.tick(i);
+  assert.deepEqual(frame.profile.keys,initial.profile.keys,"Edit must not alter already playing phrase");
+  assert.equal(frame.manualPatterns.keys,null);
+}
+let f=score.tick(interval);
+assert.equal(f.wasRandom,true);
+assert.deepEqual(f.profile.keys,[2,7]);
+assert.deepEqual(f.profile.breaths,[]);
+assert.deepEqual(f.manualPatterns.keys,[2,7]);
+assert.equal(f.live.trims.keys,-9);
+const serial=f.profileIndex;
+for(let i=interval+1;i<4*interval;i++)f=score.tick(i);
+assert.equal(f.profileIndex,serial,"Sample & Hold off must stop automatic variations");
+assert.deepEqual(f.profile.keys,[2,7],"Manual row must survive Auto");
+assert.equal(f.mod.panOffset,0);
+assert.ok(f.form.densityControl>0.999);
+score.setLiveSettings({...requested,patterns:{keys:null,breath:[]},autoRhythm:true});
+assert.deepEqual(score.tick(4*interval-1).profile.keys,[2,7]);
+const reset=score.tick(4*interval);
+assert.equal(reset.manualPatterns.keys,null);
+assert.deepEqual(reset.profile.keys,reset.generatedProfile.keys);
+assert.ok(reset.profileIndex>serial,"Re-enable Sample & Hold");
+assert.deepEqual(reset.profile.breaths,[]);
+const mod=createModulation(123,true);
+mod.setDepths({pan:0,filter:0,drift:1});
+let last;for(let i=0;i<200;i++)last=mod.compute(i/6);
+assert.equal(last.panOffset,0);assert.equal(last.filterRatio,1);
+assert.notEqual(last.spaceOffset,0,"Drift remains independent");
+const store=new Map();
+const storage={getItem:(key)=>store.get(key),setItem:(key,value)=>store.set(key,value)};
+assert.deepEqual(loadLiveSettings(storage),defaultLiveSettings());
+assert.ok(saveLiveSettings(storage,requested));
+assert.deepEqual(loadLiveSettings(storage),requested);
+assert.equal(saveLiveSettings({setItem(){throw Error("blocked");}},requested),false);
+console.log("PASS: live step edits commit on phrase boundary, reset, Random/Auto priority, independent depths, safe limits, density, trims and storage");
