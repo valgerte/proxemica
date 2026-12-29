@@ -1,4 +1,4 @@
-import { PARTICLE_COLOR } from "./particle-color.js";
+import { PARTICLE_COLOR, MARK } from "./particle-color.js";
 import { createScanCloud, paintReveal, updateScanActivity } from './lidar.js';
 import { architectureGradient } from './palette.js';
 import { createIntroVortex } from './intro-vortex.js';
@@ -57,7 +57,7 @@ export class World{
     for(const [type,handler] of [['click',this.handleClick],['pointerdown',this.handleDown],['pointermove',this.handleMove],['pointerup',this.handleUp],['pointercancel',this.handleLeave],['pointerleave',this.handleLeave],['wheel',this.handleWheel]]) canvas.addEventListener(type,handler,type==='wheel'?{passive:false}:undefined);
     this.handleResize=()=>{this.camera.aspect=innerWidth/innerHeight;this.renderer.setSize(innerWidth,innerHeight);this.measureStage();};
     window.addEventListener('resize',this.handleResize);
-    if(typeof ResizeObserver!=="undefined"){this.stageObserver=new ResizeObserver(()=>this.measureStage());for(const node of document.querySelectorAll('.dock-grid,.topbar'))this.stageObserver.observe(node);}
+    if(typeof ResizeObserver!=="undefined"){this.stageObserver=new ResizeObserver(()=>this.measureStage());for(const node of document.querySelectorAll('#dock,.topbar'))this.stageObserver.observe(node);}
     this.measureStage();
     this.clock=new THREE.Clock();this.dirty=true;this.lastRender=-1;
     this.animate();
@@ -155,20 +155,23 @@ export class World{
       depthWrite:false,transparent:true,uniforms:{time:{value:0}},
       vertexShader:`
         uniform float time;
-        varying vec3 v;
+        ${PARTICLE_COLOR}
+        varying vec3 tint;
+        varying float glyph; varying vec3 v;
         void main(){
-          float t=time*(.12+.05*sin(position.z))+position.z;
+          glyph=fract(position.x*71.); float t=time*(.12+.05*sin(position.z))+position.z;
           v=position+vec3(3.*cos(t+.12*position.y),2.6*sin(t+.2*position.x),2.*sin(t));
-          vec4 mv=modelViewMatrix*vec4(v,1.);
+          tint=pigment(v);vec4 mv=modelViewMatrix*vec4(v,1.);
           gl_Position=projectionMatrix*mv;
-          gl_PointSize=clamp(150./max(5.,-mv.z),2.,6.);
+          gl_PointSize=clamp(215./max(5.,-mv.z),3.5,10.);
         }`,
       fragmentShader:`
-        varying vec3 v;
-        ${PARTICLE_COLOR}
+        varying float glyph; varying vec3 v;
+        ${MARK}
+        varying vec3 tint;
         void main(){
-          float a=1.-smoothstep(.28,.5,length(gl_PointCoord-.5));
-          gl_FragColor=vec4(pigment(v),a*.68);
+          float a=mark(gl_PointCoord,glyph);
+          gl_FragColor=vec4(tint,a*.68);
           #include <colorspace_fragment>
         }`
     });

@@ -1,4 +1,4 @@
-import { PARTICLE_COLOR } from "./particle-color.js";
+import { PARTICLE_COLOR, MARK } from "./particle-color.js";
 import * as THREE from 'three';
 import { MeshSurfaceSampler } from 'three/addons/math/MeshSurfaceSampler.js';
 import { GRADIENT_GLSL } from './palette.js';
@@ -53,12 +53,14 @@ export function createScanCloud(meshes, pixelRatio = 1, gradient = null, quality
       attribute vec4 aVariation;
       attribute vec3 aNormal;
       uniform float progress,pixelRatio,time,highlight,activity,pulse;
+      ${PARTICLE_COLOR}
+      varying vec3 tint;
       uniform vec4 audio;
       varying vec3 vTarget;
       varying vec4 vVariation;
       varying float vAlpha,vLock,vGlow,vShade;
       void main(){
-        vTarget=position;vVariation=aVariation;
+        tint=pigment(position);vTarget=position;vVariation=aVariation;
         float start=aVariation.x*.35;
         float travel=clamp((progress-start)/(.32+aVariation.y*.21),0.0,1.0);
         float eased=travel*travel*(3.0-2.0*travel);
@@ -79,10 +81,11 @@ export function createScanCloud(meshes, pixelRatio = 1, gradient = null, quality
         vec4 mv=modelViewMatrix*vec4(p,1.0);
         gl_Position=projectionMatrix*mv;
         float inFlight=1.0-smoothstep(.48,.85,progress);
-        gl_PointSize=clamp((77.0/max(4.0,-mv.z))*(.8+aVariation.z*.9),1.65,3.7)*pixelRatio*(.75+.25*activity+inFlight*.35+highlight*.16+pulse*.26+vGlow*.5);
+        gl_PointSize=clamp((112.0/max(4.0,-mv.z))*(.8+aVariation.z*.9),2.8,5.6)*pixelRatio*(.75+.25*activity+inFlight*.35+highlight*.16+pulse*.26+vGlow*.5);
       }`,
     fragmentShader:`
-      ${PARTICLE_COLOR}
+      ${MARK}
+        varying vec3 tint;
       uniform sampler2D gradient;
       uniform float progress,highlight,activity,pulse;
       uniform vec4 audio;
@@ -92,13 +95,13 @@ export function createScanCloud(meshes, pixelRatio = 1, gradient = null, quality
       ${GRADIENT_GLSL}
       void main(){
         vec2 q=abs(gl_PointCoord-.5);
-        float circle=1.0-smoothstep(.33,.51,length(q));
+        float circle=mark(gl_PointCoord,vVariation.w);
         float square=1.0-smoothstep(.37,.5,max(q.x,q.y));
         float facet=step(.9,vVariation.w)*smoothstep(.20,.32,progress)*(1.0-smoothstep(.68,.85,progress));
         float halo=exp(-dot(q,q)*11.0)*vGlow*.23;
         float a=(mix(circle,square,facet)+halo)*vAlpha;
         if(a<.018)discard;
-        vec3 color=pigment(vTarget)*(.79+.20*vShade+.12*vVariation.y+.10*pulse);
+        vec3 color=tint*(.79+.20*vShade+.12*vVariation.y+.10*pulse);
         gl_FragColor=vec4(color,a*(.76+.24*activity));
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
