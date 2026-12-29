@@ -62,7 +62,7 @@ export default function App(){
           </section>
           <section className="dock-section effect-section" aria-label="Обработка звука">
             <div className="effect-actions">
-              <select id="scope" aria-label="Область управления"><option value="global">Композиция</option><option value="local">След</option></select>
+              <select id="scope" aria-label="Область управления"><option value="global">Вся музыка</option><option value="local">След</option></select>
               <button id="randomScore" type="button" title="Новая вариация со следующего цикла (V)" aria-label="Случайная вариация">Случайно</button>
               <button id="autoScore" type="button" aria-pressed="false" title="Автоматизация (A)">Авто</button>
               <button id="openEffects" type="button" aria-expanded="false" aria-controls="effectsPanel">Эффекты</button>

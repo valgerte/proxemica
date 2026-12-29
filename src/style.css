@@ -104,7 +104,7 @@ button.trace-label{color:var(--ink-muted);min-height:18px;border:1px solid var(-
 button.trace-label[aria-pressed=true]{color:var(--ink);background:var(--hover);border-color:var(--line)}
 button.trace-label[aria-pressed=false]{background:transparent;border-style:dashed}
 .effect-section{justify-content:center}.effect-actions{display:flex;gap:5px;align-items:center;justify-content:space-between;min-width:0;flex-wrap:wrap}
-.effect-actions select{font-size:11px;min-width:118px;flex:1}
+.effect-actions select{font-size:11px;min-width:118px;flex:1;padding-right:15px}
 .effect-actions button{font-size:12px;padding:5px 9px;border-color:var(--line);flex:1}
 #openEffects[aria-expanded=true],#openPerformance[aria-expanded=true]{background:var(--active);border-color:var(--accent)}
 #randomScore[data-pending]{border-color:var(--accent);background:#f8e2d5}

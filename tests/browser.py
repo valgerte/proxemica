@@ -188,6 +188,12 @@ def run(url, sample_file):
             assert page.evaluate("document.querySelector('#dock').scrollWidth <= document.querySelector('#dock').clientWidth+2")
             expect(page.locator("#record")).to_be_visible()
             expect(page.locator("#scope")).to_be_visible()
+            # The compact native selector must have room for the visible option.
+            assert page.locator("#scope").evaluate("""e => {const cs=getComputedStyle(e);
+              const measure=document.createElement('span');measure.textContent=e.options[e.selectedIndex].text;
+              measure.style.cssText='position:absolute;visibility:hidden;white-space:nowrap;font:'+cs.font;
+              document.body.append(measure);const fits=measure.getBoundingClientRect().width <= e.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight)-12;
+              measure.remove();return fits;}""")
             page.screenshot(path=str(screenshots/"04-phone.png"))
             page.locator("#finish").click()
             expect(page.locator("#intro")).to_be_visible()
