@@ -1,56 +1,129 @@
 import assert from "node:assert/strict";
-import {
-  createPerformance,
-  sampleStep,
-  sampleWindow,
-  PULSES_PER_PHRASE,
-} from "../src/performance.js";
+import { createPerformance, generateProfile, sampleStep, sampleWindow, PULSES_PER_PHRASE } from "../src/performance.js";
+import { createConductor, formAt, CONTROL_DIVISION, CYCLE_PULSES } from "../src/conductor.js";
+import { createModulation, lfo, smoothRandom, sampleHold } from "../src/modulation.js";
+import { planSamples, sampleMix } from "../src/sample-sequence.js";
+import { assignPart, restoreSamples, normalizeControls, defaults } from "../src/sample-data.js";
 
 const random = () => 0.32;
 const score = createPerformance(8, random);
-assert.deepEqual(
-  Array.from({ length: 10 }, () => score.next().phraseIndex),
-  [0, 1, 2, 3, 4, 5, 6, 7, 0, 1],
-);
-score.randomize();
-const variation = score.next();
-assert.notEqual(variation.phraseIndex, 1);
-assert.notEqual(variation.profileIndex, 0);
-assert.equal(variation.wasRandom, true);
-const following = score.next();
-assert.equal(following.phraseIndex, (variation.phraseIndex + 1) % 8);
-assert.equal(following.profileIndex, 0);
-assert.equal(following.wasRandom, false);
-score.setAuto(true);
-let previous = following;
-for (let i = 0; i < 80; i++) {
-  const next = score.next();
-  assert.notEqual(next.phraseIndex, previous.phraseIndex);
-  assert.notEqual(next.profileIndex, previous.profileIndex);
-  assert.equal(next.auto, true);
-  const steps = Array.from({ length: 9 }, (_, i) =>
-    sampleStep(i, next.profile),
-  );
-  assert.equal(new Set(steps).size, 9);
-  assert.ok(steps.every((step) => step >= 0 && step < PULSES_PER_PHRASE));
-  previous = next;
+const phraseTicks = PULSES_PER_PHRASE * CONTROL_DIVISION;
+const frames = [];
+for (let i = 0; i < 10 * phraseTicks; i++) {
+  const f = score.tick(i);
+  if (f.boundary) frames.push(f);
 }
-score.setAuto(false);
-assert.equal(score.next().profileIndex, 0);
-assert.deepEqual(sampleWindow(40, { rate: 1, loop: false, fade: 0.15 }), {
-  sourceSeconds: 2.4,
-  audibleSeconds: 2.4,
-  fade: 0.15,
-});
-const short = sampleWindow(0.08, { rate: 2, loop: false, fade: 2 });
-assert.equal(short.audibleSeconds, 0.04);
-assert.ok(short.fade <= 0.01);
-assert.equal(
-  sampleWindow(0.08, { rate: 0.5, loop: true, fade: 0.1 }).audibleSeconds,
-  2.4,
-);
-assert.ok(sampleWindow(100, { rate: 0.25, loop: true, fade: 2 }).fade < 0.5);
-assert.equal(sampleStep(9, variation.profile), -1);
-console.log(
-  "PASS: manual and automatic variation, wraparound, unique quantized sample slots, short, long and looped recording windows",
-);
+assert.deepEqual(frames.map(f => f.phraseIndex), [0,1,2,3,4,5,6,7,0,1]);
+assert.deepEqual(frames.slice(0,8).map(f=>f.form.phase.id),
+  ["presence","presence","approach","approach","contact","contact","release","release"]);
+assert.deepEqual(formAt(CYCLE_PULSES).phase, formAt(0).phase);
+assert.ok(Math.abs(formAt(CYCLE_PULSES-0.001).arc-formAt(0).arc)<1e-5);
+
+const manual = createPerformance(8, random);
+const first = manual.tick(0);
+manual.randomize();
+for(let i=1;i<phraseTicks;i++) {
+  const f=manual.tick(i);
+  assert.equal(f.phraseIndex,first.phraseIndex);
+  assert.equal(f.wasRandom,false);
+  assert.equal(f.pending,true);
+}
+const altered=manual.tick(phraseTicks);
+assert.notEqual(altered.phraseIndex, first.phraseIndex);
+assert.equal(altered.wasRandom,true);
+assert.equal(altered.pending,false);
+assert.notDeepEqual(altered.profile.sampleSlots, first.profile.sampleSlots);
+const follow=manual.tick(2*phraseTicks);
+assert.equal(follow.profile.serial, altered.profile.serial,"manual character persists");
+assert.equal(follow.phraseIndex,(altered.phraseIndex+1)%8);
+
+const auto = createPerformance(8, random, {auto:true});
+const af=[];
+for(let i=0;i<5*phraseTicks;i++){
+  const f=auto.tick(i);
+  if(f.boundary) af.push(f);
+}
+assert.equal(af[0].profile.serial,af[1].profile.serial);
+assert.notEqual(af[1].profile.serial,af[2].profile.serial);
+assert.equal(af[2].mod.hold,af[3].mod.hold);
+assert.notEqual(af[0].mod.hold,af[2].mod.hold);
+auto.setAuto(false);
+let last;
+for(let i=5*phraseTicks;i<6*phraseTicks;i++) last=auto.tick(i);
+assert.equal(last.mod.amount,0);
+assert.equal(last.mod.panOffset,0);
+assert.equal(last.mod.filterRatio,1);
+assert.equal(last.mod.spaceOffset,0);
+
+const conductor=createConductor({parts:0, exterior:false});
+let inside=conductor.compute(64);
+conductor.setContext({exterior:true,parts:9});
+let outside;
+for(let i=0;i<200;i++) outside=conductor.compute(64);
+assert.ok(outside.distance>0.999 && outside.occupancy>0.999);
+assert.ok(outside.brightness<inside.brightness && outside.space>inside.space);
+assert.ok(outside.density>inside.density);
+assert.ok(outside.levels.keys < inside.levels.keys);
+
+assert.ok(Math.abs(lfo(0,29)-lfo(29,29))<1e-10);
+assert.ok(Math.abs(smoothRandom(19-1e-5,19,23)-smoothRandom(19+1e-5,19,23))<1e-6);
+assert.equal(sampleHold(10,32,x=>x),0);
+assert.equal(sampleHold(31.99,32,x=>x),0);
+assert.equal(sampleHold(32,32,x=>x),32);
+const mod=createModulation(123);
+mod.setAuto(true);
+const depth=mod.compute(0).amount;
+assert.ok(depth>0 && depth<1);
+for(let i=1;i<150;i++) mod.compute(i/6);
+mod.setAuto(false);
+assert.ok(mod.compute(25).amount>0 && mod.compute(25).amount<1);
+
+const records=Array.from({length:20},(_,i)=>({id:String(i),part:i%9,controls:defaults()}));
+const visited=new Set();
+for(let phrase=0;phrase<120;phrase++){
+  const density=phrase%13/12;
+  const profile=generateProfile(123,phrase,density,true);
+  const slots=Array.from({length:9},(_,i)=>sampleStep(i, profile));
+  assert.equal(new Set(slots).size,9);
+  assert.ok(slots.every(s=>s>=0 && s<16));
+  const plan=planSamples(records,phrase,profile,{density});
+  assert.equal(new Set(plan.map(e=>e.step)).size,plan.length);
+  assert.equal(plan.filter(e=>!e.repeat).length,9);
+  for(const event of plan){
+    visited.add(event.id);
+    assert.ok(event.seconds>0&&event.seconds<=2.4);
+    assert.ok(event.step*0.6+event.seconds<=9.6+1e-8);
+    const next=plan.find(e=>e.id===event.id&&e.step>event.step);
+    if(next)assert.ok(event.step*0.6+event.seconds<=next.step*0.6+1e-8);
+    const value=sampleMix(defaults(),event,{form:outside,mod:last.mod,profile});
+    assert.ok(value.volume<=0&&value.pan>=-1&&value.pan<=1&&value.filter>=100&&value.filter<=18000);
+  }
+}
+assert.equal(visited.size,20,"Every take over nine parts is eventually selected");
+assert.deepEqual(planSamples([],0,altered.profile,altered.form),[]);
+assert.equal(sampleStep(9,altered.profile),-1);
+for(const rate of [0.25,0.5,1,2]){
+  for(const loop of [true,false]){
+    for(const duration of [0.08,1.3,100]){
+      const w=sampleWindow(duration,{rate,loop,fade:2},0.6);
+      assert.ok(w.audibleSeconds<=0.6+1e-9);
+      assert.ok(w.fade<=w.audibleSeconds*0.2+1e-9);
+      if(!loop)assert.ok(w.sourceSeconds<=duration);
+    }
+  }
+}
+assert.equal(sampleWindow(0,{rate:1,loop:true,fade:.1}).sourceSeconds,0);
+assert.equal(assignPart([]),0);
+assert.equal(assignPart(records.slice(0,9)),0);
+assert.equal(assignPart(records.slice(0,5)),5);
+assert.equal(normalizeControls({rate:50,volume:-100,loop:false}).rate,2);
+assert.equal(normalizeControls({rate:NaN}).rate,1);
+const restored=restoreSamples([
+  {id:"ok",label:" ",timestamp:1,part:999,blob:new Blob(["x"]),controls:{pan:80}},
+  {id:"bad",part:0,blob:new Blob([])}, {id:"ok",timestamp:2,blob:new Blob(["x"])},
+]);
+assert.equal(restored.length,1);
+assert.equal(restored[0].part,0);
+assert.equal(restored[0].controls.pan,1);
+assert.notEqual(restored[0].label," ");
+console.log("PASS: 4-phase conductor, 8-phrase form, live distance/density, quantized Random, held Auto, deterministic modulation, 120 sample plans, 20 takes, bounds and restore");

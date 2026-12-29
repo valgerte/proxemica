@@ -1,0 +1,162 @@
+"""End-to-end check of the built site, including real WebAudio and fake microphone.
+Run after npm run build -- --base=/proxemica/ with Python Playwright Chromium installed.
+No personal recording is used or retained.
+"""
+import math
+import os
+from pathlib import Path
+import tempfile
+import threading
+import time
+import wave
+import struct
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from playwright.sync_api import sync_playwright, expect
+
+ROOT = Path(__file__).resolve().parents[1]
+class QuietHandler(SimpleHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+def audio_fixture(path):
+    with wave.open(str(path), "wb") as w:
+        w.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+        w.writeframes(b"".join(struct.pack("<h", int(3500 * math.sin(2 * math.pi * 233 * i / 16000))) for i in range(16000)))
+
+def run(url, sample_file):
+    with sync_playwright() as p:
+        executable = os.environ.get("CHROMIUM_PATH")
+        browser = p.chromium.launch(
+            executable_path=executable, headless=True,
+            args=["--no-sandbox", "--disable-dev-shm-usage", "--use-gl=angle",
+                  "--use-angle=swiftshader", "--enable-unsafe-swiftshader",
+                  "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"],
+        )
+        ctx = browser.new_context(viewport={"width": 1000, "height": 720},
+                                  device_scale_factor=1, reduced_motion="reduce",
+                                  permissions=["microphone"])
+        page = ctx.new_page()
+        page.set_default_timeout(30000)
+        errors = []
+        page.on("pageerror", lambda error: (errors.append(str(error)), print("PAGE ERROR:", error, flush=True)))
+        page.on("console", lambda message: print("CONSOLE", message.type, message.text, flush=True)
+                if message.type in ("error", "warning") else None)
+        page.on("dialog", lambda dialog: dialog.accept())
+        try:
+            page.goto(url, wait_until="networkidle")
+            expect(page.locator("#enter")).to_be_enabled()
+            expect(page.locator("#webglFallback")).to_be_hidden()
+            page.locator("#enter").click()
+            page.keyboard.press("d")
+            expect(page.locator("#debugPanel")).to_be_visible()
+            expect(page.locator("#debug-status")).to_contain_text("воспроизведение")
+            expect(page.locator("#debug-phase")).to_have_text("присутствие")
+            page.wait_for_function("() => Number(document.querySelector('meter[data-channel=master]')?.value) > -70")
+            expect(page.locator("#stageNumber")).to_have_text("00")
+            page.keyboard.press("a")
+            expect(page.locator("#autoScore")).to_have_attribute("aria-pressed", "true")
+            page.keyboard.press("r")
+            expect(page.locator("#randomScore")).to_have_attribute("data-pending", "true")
+            page.wait_for_function("() => !document.querySelector('#randomScore').hasAttribute('data-pending')", timeout=25000)
+            expect(page.locator("#debug-variation")).not_to_have_text("0 · гармония 1")
+            expect(page.locator("#debug-mod")).to_contain_text("sample & hold")
+            page.locator("#view").click()
+            page.wait_for_function("() => { const s=document.querySelector('#debug-distance')?.textContent || ''; return s.includes('снаружи') && Number(s.split('·')[1])>0.85; }")
+            expect(page.locator("#stageNumber")).to_have_text("00")
+            page.wait_for_function("() => document.querySelector('#debug-phase')?.textContent === 'приближение'",timeout=35000)
+            print("PASS browser: WebGL, audible RMS, live form, Auto, Random, distance without construction", flush=True)
+            page.keyboard.press("d")
+            expect(page.locator("#debugPanel")).to_be_hidden()
+
+            for n in range(1,10):
+                page.locator("#file").set_input_files(str(sample_file))
+                expect(page.locator("#captureDialog")).to_be_visible()
+                page.locator("#label").fill(f"test {n}")
+                page.locator("#save").click()
+                expect(page.locator("#captureDialog")).to_be_hidden()
+                expect(page.locator("#stageNumber")).to_have_text(f"{n:02}")
+                expect(page.locator("#count")).to_have_text(f"{n:02}")
+                expect(page.locator("#save")).to_be_enabled()
+                page.locator("#closeEditor").click()
+            page.locator("#record").click()
+            expect(page.locator("#record")).to_have_class("primary recording")
+            page.wait_for_timeout(800)
+            page.locator("#record").click()
+            expect(page.locator("#captureDialog")).to_be_visible(timeout=30000)
+            page.locator("#label").fill("fake microphone")
+            page.locator("#save").click()
+            expect(page.locator("#captureDialog")).to_be_hidden()
+            expect(page.locator("#save")).to_be_enabled()
+            expect(page.locator("#count")).to_have_text("10")
+            expect(page.locator("#stageNumber")).to_have_text("09")
+            page.locator("#closeEditor").click()
+            page.keyboard.press("d")
+            expect(page.locator("#debug-parts")).to_have_text("10 / 9")
+            page.wait_for_function("() => { const text=document.querySelector('#debug-events')?.textContent||''; return /записи [1-9]/.test(text); }", timeout=30000)
+            # Mute works independently of ongoing modulation.
+            page.locator("button[aria-label='выключить канал записи']").click()
+            expect(page.locator("button[aria-label='выключить канал записи']")).to_have_attribute("aria-pressed","true")
+            page.wait_for_function("() => document.querySelector('meter[data-channel=samples]')?.value < -70")
+            page.locator("button[aria-label='выключить канал записи']").click()
+            page.keyboard.press("d")
+            print("PASS browser: 9 parts, 10 independent takes, fake microphone, quantized sample events, mixer mute", flush=True)
+
+            page.locator("#openLibrary").click()
+            expect(page.locator("#samples .sample")).to_have_count(10)
+            preview = page.locator("button[aria-label='Воспроизвести или остановить test 1']")
+            preview.click()
+            expect(preview).to_have_text("Ⅱ")
+            page.locator("#stopAll").click()
+            expect(preview).to_have_text("▷")
+            for _ in range(3):
+                page.locator("#playAll").click()
+                expect(page.locator("#playAll")).to_have_attribute("aria-pressed","true")
+                page.wait_for_timeout(500)
+                page.locator("#stopAll").click()
+                expect(page.locator("#playAll")).to_have_attribute("aria-pressed","false")
+            page.keyboard.press("d")
+            expect(page.locator("#debug-status")).to_contain_text("остановлено")
+            page.wait_for_function("() => document.querySelector('meter[data-channel=master]')?.value < -70",timeout=20000)
+            page.keyboard.press("d")
+            page.locator("button.name").filter(has_text="test 1").click()
+            slider=page.get_by_role("slider",name="Панорама")
+            slider.fill("0.4")
+            slider.dispatch_event("change")
+            page.wait_for_timeout(500)
+            page.reload(wait_until="networkidle")
+            expect(page.locator("#count")).to_have_text("10")
+            page.locator("#enter").click()
+            expect(page.locator("#stageNumber")).to_have_text("09")
+            page.locator("#openLibrary").click()
+            expect(page.locator("#samples .sample")).to_have_count(10)
+            page.locator("button.name").filter(has_text="test 1").click()
+            expect(page.get_by_role("slider",name="Панорама")).to_have_value("0.4")
+            page.locator("#closeEditor").click()
+            page.locator("button[aria-label='Удалить test 2']").click()
+            expect(page.locator("#count")).to_have_text("09")
+            expect(page.locator("#stageNumber")).to_have_text("08")
+            page.locator("#stopAll").click()
+            # Mobile: the normal interface and debug dialog stay in the viewport.
+            page.set_viewport_size({"width":390,"height":844})
+            page.keyboard.press("d")
+            expect(page.locator("#debugPanel")).to_be_visible()
+            bounds=page.locator("#debugPanel").bounding_box()
+            assert bounds and bounds["x"]>=0 and bounds["x"]+bounds["width"]<=391
+            assert not errors, errors
+            print("PASS browser: independent audition, stop/restart, persistence, control restoration, isolated deletion and mobile layout", flush=True)
+        finally:
+            ctx.close()
+            browser.close()
+
+with tempfile.TemporaryDirectory() as temp:
+    root = Path(temp)
+    (root/"proxemica").symlink_to(ROOT/"dist",target_is_directory=True)
+    file=root/"test.wav"
+    audio_fixture(file)
+    server=ThreadingHTTPServer(("127.0.0.1",0),partial(QuietHandler,directory=temp))
+    threading.Thread(target=server.serve_forever,daemon=True).start()
+    try:
+        run(f"http://127.0.0.1:{server.server_port}/proxemica/",file)
+    finally:
+        server.shutdown()

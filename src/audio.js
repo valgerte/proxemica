@@ -1,125 +1,211 @@
 import * as Tone from "tone";
 import { sampleWindow } from "./performance.js";
+import { sampleMix } from "./sample-sequence.js";
+import { levelOf } from "./mixer.js";
+
+class SampleChannel {
+  constructor(buffer, output, controls) {
+    this.player = new Tone.Player(buffer);
+    this.filter = new Tone.Filter(controls.filter, "lowpass");
+    this.delay = new Tone.FeedbackDelay(0.45, 0.25);
+    this.reverb = new Tone.Freeverb({ roomSize: 0.78, dampening: 2800, wet: controls.reverb });
+    this.pan = new Tone.Panner(controls.pan);
+    this.volume = new Tone.Volume(controls.volume);
+    this.player.chain(this.filter, this.delay, this.reverb, this.pan, this.volume, output);
+    this.player.playbackRate = controls.rate;
+    this.player.loop = controls.loop;
+    this.delay.wet.value = controls.delay;
+  }
+  setMix(c, time = Tone.now()) {
+    this.filter.frequency.setTargetAtTime(c.filter, time, 0.09);
+    this.delay.wet.setTargetAtTime(c.delay, time, 0.12);
+    this.reverb.wet.setTargetAtTime(c.reverb, time, 0.12);
+    this.pan.pan.setTargetAtTime(c.pan, time, 0.08);
+    this.volume.volume.setTargetAtTime(c.volume, time, 0.09);
+  }
+  dispose() {
+    [this.player, this.filter, this.delay, this.reverb, this.pan, this.volume].forEach((node) => node.dispose());
+  }
+}
 
 export class SoundEngine {
   constructor() {
     this.voices = new Map();
     this.loading = new Map();
-    this.master = new Tone.Volume(-6).toDestination();
+    this.epoch = 0;
+    this.master = new Tone.Volume(-5).toDestination();
     this.limiter = new Tone.Limiter(-2).connect(this.master);
+    this.scoreBus = new Tone.Gain(0).connect(this.limiter);
+    this.previewBus = new Tone.Gain(0).connect(this.limiter);
+    this.masterMeter = new Tone.Meter({ channelCount: 2, smoothing: 0.65 });
+    this.sampleMeter = new Tone.Meter({ channelCount: 2, smoothing: 0.65 });
+    this.master.connect(this.masterMeter);
+    this.scoreBus.connect(this.sampleMeter);
     this.muted = false;
+    this.samplesMuted = false;
+    this.scoreRunning = false;
+    this.active = new Map();
   }
 
-  async ready() {
-    await Tone.start();
+  async ready() { await Tone.start(); }
+
+  async decode(blob) {
+    return Tone.getContext().rawContext.decodeAudioData(await blob.arrayBuffer());
   }
 
-  async add(sample) {
-    if (this.voices.has(sample.id)) return this.voices.get(sample.id).duration;
-    if (this.loading.has(sample.id)) return this.loading.get(sample.id);
-    // Deduplicate decoding if the record is saved while the score is starting.
-    const task = this.createVoice(sample);
-    this.loading.set(sample.id, task);
+  async add(sample, decodedBuffer = null) {
+    const existing = this.voices.get(sample.id);
+    if (existing) return existing.duration;
+    const inflight = this.loading.get(sample.id);
+    if (inflight) {
+      inflight.sample = sample;
+      return inflight.task;
+    }
+    const token = { sample, decodedBuffer, task: null };
+    this.loading.set(sample.id, token);
+    token.task = this.createVoice(sample.id, token);
     try {
-      return await task;
+      return await token.task;
     } finally {
-      this.loading.delete(sample.id);
+      if (this.loading.get(sample.id) === token) this.loading.delete(sample.id);
     }
   }
 
-  async createVoice(sample) {
-    const bytes = await sample.blob.arrayBuffer();
-    const buffer = await Tone.getContext().rawContext.decodeAudioData(bytes);
-    const player = new Tone.Player(buffer);
-    const scorePlayer = new Tone.Player(buffer);
-    const filter = new Tone.Filter(sample.controls.filter, "lowpass");
-    const delay = new Tone.FeedbackDelay("8n", 0.25);
-    const reverb = new Tone.Reverb({ decay: 3, wet: sample.controls.reverb });
-    const pan = new Tone.Panner(sample.controls.pan);
-    const volume = new Tone.Volume(sample.controls.volume);
-    player.connect(filter);
-    scorePlayer.connect(filter);
-    filter.chain(delay, reverb, pan, volume, this.limiter);
-    this.voices.set(sample.id, {
-      player,
-      scorePlayer,
-      filter,
-      delay,
-      reverb,
-      pan,
-      volume,
-      duration: buffer.duration,
-    });
-    this.update(sample);
+  async createVoice(id, token) {
+    const buffer = token.decodedBuffer ?? await this.decode(token.sample.blob);
+    // Deletion during decoding must never resurrect a removed voice.
+    if (this.loading.get(id) !== token) return null;
+    const controls = { ...token.sample.controls };
+    const preview = new SampleChannel(buffer, this.previewBus, controls);
+    let score;
+    try {
+      score = new SampleChannel(buffer, this.scoreBus, controls);
+    } catch (error) {
+      preview.dispose();
+      throw error;
+    }
+    const voice = { preview, score, duration: buffer.duration, controls };
+    this.voices.set(id, voice);
+    this.update(token.sample);
     return buffer.duration;
   }
 
+  has(id) { return this.voices.has(id); }
+
   update(sample) {
+    const inflight = this.loading.get(sample.id);
+    if (inflight) inflight.sample = sample;
     const voice = this.voices.get(sample.id);
     if (!voice) return;
-    const c = sample.controls;
-    voice.controls = { ...c };
-    for (const player of [voice.player, voice.scorePlayer]) {
-      player.playbackRate = c.rate;
-      player.loop = c.loop;
-    }
-    const previewFade = Math.max(
-      0,
-      Math.min(c.fade, (voice.duration / c.rate) * 0.2),
-    );
-    voice.player.fadeIn = previewFade;
-    voice.player.fadeOut = previewFade;
-    voice.filter.frequency.rampTo(c.filter, 0.1);
-    voice.delay.wet.rampTo(c.delay, 0.1);
-    voice.reverb.wet.rampTo(c.reverb, 0.1);
-    voice.pan.pan.rampTo(c.pan, 0.1);
-    voice.volume.volume.rampTo(c.volume, 0.1);
+    const c = voice.controls = { ...sample.controls };
+    const player = voice.preview.player;
+    player.playbackRate = c.rate;
+    player.loop = c.loop;
+    const fade = Math.max(0, Math.min(c.fade, (voice.duration / c.rate) * 0.2));
+    player.fadeIn = fade;
+    player.fadeOut = fade;
+    voice.preview.setMix(c);
+    // Score rate/loop are changed only for the next event, never mid-slot.
+    if (!this.active.has(sample.id)) voice.score.setMix(c);
   }
 
   async toggle(sample) {
+    const epoch = this.epoch;
     await this.ready();
+    // Stop or delete invalidates any queued preview.
+    if (epoch !== this.epoch) return false;
     await this.add(sample);
-    const { player } = this.voices.get(sample.id);
+    const voice = this.voices.get(sample.id);
+    if (epoch !== this.epoch || !voice) return false;
+    const { player } = voice.preview;
+    this.previewBus.gain.rampTo(1, 0.025);
     if (player.state === "started") player.stop();
     else player.start();
-  }
-
-  playAt(id, time, slotSeconds = 2.4) {
-    const voice = this.voices.get(id);
-    if (!voice) return false;
-    const player = voice.scorePlayer;
-    const window = sampleWindow(voice.duration, voice.controls, slotSeconds);
-    if (window.sourceSeconds <= 0) return false;
-    // Do not let a long take run freely over successive musical phrases.
-    // Preview is independent, so auditioning a take never disrupts this grid.
-    player.fadeIn = window.fade;
-    player.fadeOut = window.fade;
-    player.start(time, 0, window.sourceSeconds);
     return true;
   }
 
-  stop() {
-    for (const voice of this.voices.values()) {
-      // Cancel scheduled starts too, not only currently audible sources.
-      voice.player.stop();
-      voice.scorePlayer.stop();
+  cancelPreview() {
+    this.epoch++;
+    this.previewBus.gain.rampTo(0, 0.025);
+    for (const voice of this.voices.values()) voice.preview.player.stop();
+  }
+
+  beginScore() {
+    this.scoreRunning = true;
+    this.scoreBus.gain.rampTo(this.samplesMuted ? 0 : 1, 0.04);
+  }
+
+  playAt(event, frame, time) {
+    const voice = this.voices.get(event.id);
+    if (!voice || !this.scoreRunning) return false;
+    const player = voice.score.player;
+    const window = sampleWindow(voice.duration, voice.controls, event.seconds);
+    if (window.sourceSeconds <= 0) return false;
+    player.playbackRate = voice.controls.rate;
+    player.loop = voice.controls.loop;
+    player.fadeIn = window.fade;
+    player.fadeOut = window.fade;
+    voice.score.setMix(sampleMix(voice.controls, event, frame), time);
+    player.start(time, 0, window.sourceSeconds);
+    this.active.set(event.id, { event, until: time + window.audibleSeconds });
+    return true;
+  }
+
+  modulate(frame, time) {
+    for (const [id, active] of this.active) {
+      const voice = this.voices.get(id);
+      if (!voice || active.until <= time) {
+        this.active.delete(id);
+        continue;
+      }
+      voice.score.setMix(sampleMix(voice.controls, active.event, frame), time);
     }
   }
 
-  playing(id) {
-    return this.voices.get(id)?.player.state === "started";
+  stop() {
+    this.epoch++;
+    this.scoreRunning = false;
+    this.scoreBus.gain.rampTo(0, 0.025);
+    this.previewBus.gain.rampTo(0, 0.025);
+    this.active.clear();
+    for (const voice of this.voices.values()) {
+      voice.preview.player.stop();
+      voice.score.player.stop();
+    }
   }
 
+  playing(id) { return this.voices.get(id)?.preview.player.state === "started"; }
+
   delete(id) {
+    // Includes the case where a pending decode has not created a voice yet.
+    this.loading.delete(id);
+    this.active.delete(id);
+    this.epoch++;
     const voice = this.voices.get(id);
     if (!voice) return;
-    for (const node of Object.values(voice)) node?.dispose?.();
+    voice.preview.dispose();
+    voice.score.dispose();
     this.voices.delete(id);
   }
 
-  mute() {
-    this.muted = !this.muted;
+  setMuted(value) {
+    this.muted = Boolean(value);
     this.master.mute = this.muted;
-    return this.muted;
+  }
+
+  muteSamples(value) {
+    this.samplesMuted = Boolean(value);
+    this.scoreBus.gain.rampTo(this.scoreRunning && !this.samplesMuted ? 1 : 0, 0.03);
+  }
+
+  levels() {
+    return { master: levelOf(this.masterMeter), samples: levelOf(this.sampleMeter) };
+  }
+
+  dispose() {
+    this.stop();
+    this.loading.clear();
+    for (const id of [...this.voices.keys()]) this.delete(id);
+    [this.scoreBus, this.previewBus, this.sampleMeter, this.masterMeter, this.limiter, this.master].forEach((node) => node.dispose());
   }
 }

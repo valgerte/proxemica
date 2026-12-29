@@ -1,22 +1,35 @@
 import { createElement } from "react";
 import { createRoot } from "react-dom/client";
 import SampleList from "./SampleList.jsx";
+import DebugPanel from "./DebugPanel.jsx";
 import { World, PARTS } from "./scene.js";
 import { SoundEngine } from "./audio.js";
 import { createComposition } from "./composition.js";
-import { sampleStep } from "./performance.js";
+import { createCapture } from "./capture.js";
+import { assignPart, restoreSamples } from "./sample-data.js";
 import * as db from "./store.js";
+
 const $ = (id) => document.getElementById(id);
-let samples = [],
-  selected = null,
-  recorder,
-  stream,
-  chunks = [],
-  startedAt,
-  timer,
-  pending,
-  previewURL;
+let samples = [];
+let selected = null;
+let pending = null;
+let previewURL = null;
+let previewEpoch = 0;
+let importing = false;
+let saving = false;
+let entered = false;
+let exterior = false;
+let composition;
+let starting = false;
+let playbackRequest = 0;
+let autoEnabled = false;
+let randomPending = false;
+const deleting = new Set();
+const channelMutes = { keys: false, string: false, breath: false, mineral: false, samples: false };
+
 const engine = new SoundEngine();
+const sampleRoot = createRoot($("samples"));
+const debugRoot = createRoot($("debugPanel"));
 let world;
 const notify = (text) => {
   $("notice").textContent = text;
@@ -25,121 +38,147 @@ const notify = (text) => {
 };
 try {
   world = new World($("world"), (part) => {
-    const s = samples.find((s) => s.part === part);
-    if (s) select(s);
+    const sample = samples.find((item) => item.part === part);
+    if (sample) select(sample);
   });
-} catch (e) {
+} catch (error) {
   $("webglFallback").hidden = false;
-  console.error(e);
+  console.warn("WebGL unavailable", error.message);
 }
-let composition;
-let autoEnabled = false;
-let randomPending = false;
-let playbackRequest = 0;
+
+const occupiedParts = () => [...new Set(samples.map((sample) => sample.part))];
 
 function syncScene() {
-  world?.setParts(samples.map((sample) => sample.part));
-  $("stageNumber").textContent = String(samples.length).padStart(2, "0");
-  $("stageTitle").textContent = samples.length
-    ? PARTS[samples.at(-1).part].toLowerCase()
-    : "тишина";
+  const parts = occupiedParts();
+  // This is the only path to architectural change. Musical time never calls it.
+  world?.setParts(parts);
+  $("stageNumber").textContent = String(parts.length).padStart(2, "0");
+  $("stageTitle").textContent = samples.length ? PARTS[samples.at(-1).part].toLowerCase() : "тишина";
+  composition?.setContext({ parts: parts.length, exterior });
+  $("view").textContent = exterior ? "приблизиться" : "отдалиться";
+}
 
-  $("view").textContent = world?.exterior ? "приблизиться" : "отдалиться";
+function syncTransport() {
+  $("playAll").setAttribute("aria-pressed", String(Boolean(composition)));
+  $("playAll").disabled = starting;
+  $("randomScore").toggleAttribute("data-pending", randomPending);
+  if (randomPending) $("randomScore").dataset.pending = "true";
+  $("autoScore").setAttribute("aria-pressed", String(autoEnabled));
 }
 
 async function play() {
+  if (composition || starting) return;
   const request = ++playbackRequest;
+  starting = true;
+  syncTransport();
   try {
     await engine.ready();
     if (request !== playbackRequest) return;
-    const decoded = await Promise.allSettled(
-      samples.map((sample) => engine.add(sample)),
-    );
-    if (request !== playbackRequest) return;
-    if (decoded.some((result) => result.status === "rejected"))
-      notify("некоторые записи не удалось прочитать. музыка остаётся доступна");
-    composition ??= createComposition(engine.limiter, {
-      auto: autoEnabled,
-      randomPending,
-      onVariation: () => {
-        randomPending = false;
-        $("randomScore").removeAttribute("data-pending");
-      },
-      onSampleStep: (_bar, offset, time, profile) => {
-        for (const sample of samples) {
-          if (sampleStep(sample.part, profile) === offset)
-            engine.playAt(sample.id, time);
-        }
-      },
+    engine.beginScore();
+    composition = createComposition(engine.limiter, {
+      auto: autoEnabled, randomPending, exterior, parts: occupiedParts().length,
+      getSamples: () => samples.filter((sample) => !deleting.has(sample.id) && engine.has(sample.id)),
+      onVariation: () => { randomPending = false; syncTransport(); },
+      onSampleStep: (event, frame, time) => engine.playAt(event, frame, time),
+      onSampleModulation: (frame, time) => engine.modulate(frame, time),
     });
-    render();
-  } catch {
-    notify(
-      "не удалось включить звук. нажми воспроизведение, чтобы попробовать снова",
-    );
+    for (const [id, value] of Object.entries(channelMutes)) {
+      if (id === "samples") engine.muteSamples(value);
+      else composition.mute(id, value);
+    }
+    // A slow or unreadable local recording must not hold up the instrument.
+    Promise.allSettled(samples.map((sample) => engine.add(sample))).then((results) => {
+      if (request === playbackRequest && results.some((result) => result.status === "rejected"))
+        notify("некоторые записи не удалось прочитать. музыка остаётся доступна");
+    });
+  } catch (error) {
+    engine.stop();
+    composition?.stop();
+    composition = undefined;
+    console.error("audio start failed", error);
+    notify("не удалось включить звук. нажми воспроизведение, чтобы попробовать снова");
+  } finally {
+    if (request === playbackRequest) {
+      starting = false;
+      syncTransport();
+      render();
+    }
   }
 }
 
 function stopScore() {
   playbackRequest++;
+  starting = false;
   composition?.stop();
   composition = undefined;
   engine.stop();
+  syncTransport();
 }
 
 $("enter").onclick = () => {
-  if (
-    !window.confirm(
-      "разрешить сайту воспроизводить звук? он нужен для работы синтезатора.",
-    )
-  )
-    return;
-  play();
+  if (entered || !window.confirm("разрешить сайту воспроизводить звук? он нужен для работы синтезатора.")) return;
+  entered = true;
   world?.enter();
   syncScene();
   $("intro").classList.add("hidden");
   $("dock").classList.remove("hidden");
+  play();
 };
+
 function queueRandom() {
   if (randomPending) return;
   randomPending = true;
-  $("randomScore").setAttribute("data-pending", "true");
   composition?.randomize();
+  syncTransport();
   notify(composition ? "вариация со следующей фразы" : "вариация при запуске");
 }
-
 function toggleAuto() {
   autoEnabled = !autoEnabled;
-  $("autoScore").setAttribute("aria-pressed", String(autoEnabled));
   composition?.setAuto(autoEnabled);
+  syncTransport();
 }
-
 $("randomScore").onclick = queueRandom;
 $("autoScore").onclick = toggleAuto;
+$("playAll").onclick = play;
+$("stopAll").onclick = () => { stopScore(); render(); };
+$("view").onclick = () => {
+  exterior = !exterior;
+  world?.wide(exterior);
+  composition?.setContext({ exterior });
+  $("view").textContent = exterior ? "приблизиться" : "отдалиться";
+};
+
+function toggleDebug(force) {
+  const next = force ?? $("debugPanel").classList.contains("hidden");
+  $("debugPanel").classList.toggle("hidden", !next);
+  if (next) renderDebug();
+}
+function renderDebug() {
+  if ($("debugPanel").classList.contains("hidden")) return;
+  const snapshot = composition?.snapshot() ?? { frame: null, levels: {}, muted: channelMutes };
+  const levels = { ...snapshot.levels, ...engine.levels() };
+  debugRoot.render(createElement(DebugPanel, {
+    snapshot: { ...snapshot, levels, muted: channelMutes },
+    onClose: () => toggleDebug(false),
+    onMute: (id, value) => {
+      channelMutes[id] = value;
+      if (id === "samples") engine.muteSamples(value);
+      else composition?.mute(id, value);
+      renderDebug();
+    },
+    playing: Boolean(composition), loading: starting, auto: autoEnabled, pending: randomPending,
+    total: samples.length, parts: occupiedParts().length, exterior, capture: capture.state,
+  }));
+}
 window.addEventListener("keydown", (event) => {
-  if (
-    event.repeat ||
-    event.metaKey ||
-    event.ctrlKey ||
-    event.altKey ||
-    $("dock").classList.contains("hidden")
-  )
-    return;
-  if (
-    event.target instanceof HTMLElement &&
-    (event.target.closest(
-      "input, textarea, select, [contenteditable], dialog",
-    ) ||
-      document.querySelector("dialog[open]"))
-  )
-    return;
-  if (event.code === "KeyR") {
-    event.preventDefault();
-    queueRandom();
-  }
-  if (event.code === "KeyA") {
-    event.preventDefault();
-    toggleAuto();
+  if (event.repeat || event.metaKey || event.ctrlKey || event.altKey || !entered) return;
+  if (document.querySelector("dialog[open]") || (event.target instanceof HTMLElement &&
+    event.target.closest("input, textarea, select, [contenteditable]"))) return;
+  if (event.code === "KeyR") { event.preventDefault(); queueRandom(); }
+  if (event.code === "KeyA") { event.preventDefault(); toggleAuto(); }
+  if (event.code === "KeyD") { event.preventDefault(); toggleDebug(); }
+  if (event.code === "Escape" && !$("debugPanel").classList.contains("hidden")) {
+    event.preventDefault(); toggleDebug(false);
   }
 });
 
@@ -152,38 +191,28 @@ $("openLibrary").onclick = () => {
   }
   $("library").classList.toggle("hidden");
 };
-const sampleRoot = createRoot($("samples"));
-
-function renderSamples(list = samples) {
-  sampleRoot.render(
-    createElement(SampleList, {
-      samples: list,
-      selectedId: selected?.id,
-      personal: true,
-      isPlaying: (id) => engine.playing(id),
-      onSelect: select,
-      onToggle: (sample) =>
-        engine
-          .toggle(sample)
-          .then(render)
-          .catch(() => notify("Не удалось воспроизвести этот файл")),
-      onDelete: deleteSample,
-    }),
-  );
+function renderSamples() {
+  sampleRoot.render(createElement(SampleList, {
+    samples, selectedId: selected?.id, personal: true,
+    isPlaying: (id) => engine.playing(id),
+    onSelect: select,
+    onToggle: (sample) => {
+      if (deleting.has(sample.id) || capture.state !== "idle") return;
+      engine.toggle(sample).then(render).catch(() => notify("не удалось воспроизвести этот файл"));
+    },
+    onDelete: deleteSample,
+  }));
 }
-
-function updateSampleSummary(list) {
-  $("empty").hidden = list.length > 0;
-  $("count").textContent = String(list.length).padStart(2, "0");
-}
-
 function render() {
-  const list = samples;
-  updateSampleSummary(list);
-  renderSamples(list);
+  $("empty").hidden = samples.length > 0;
+  $("count").textContent = String(samples.length).padStart(2, "0");
+  renderSamples();
+  renderDebug();
 }
 
 async function deleteSample(sample) {
+  if (deleting.has(sample.id)) return;
+  deleting.add(sample.id);
   try {
     await db.remove(sample.id);
     engine.delete(sample.id);
@@ -195,9 +224,10 @@ async function deleteSample(sample) {
     }
     render();
   } catch {
-    notify("Не удалось удалить запись");
-  }
+    notify("не удалось удалить запись");
+  } finally { deleting.delete(sample.id); }
 }
+
 const params = [
   ["volume", "Громкость", -36, 0, 1, "дБ"],
   ["pan", "Панорама", -1, 1, 0.05, ""],
@@ -207,33 +237,36 @@ const params = [
   ["delay", "Эхо", 0, 0.65, 0.01, ""],
   ["fade", "Мягкость входа", 0.01, 2, 0.01, "с"],
 ];
-function select(s) {
-  selected = s;
+function persist(sample) {
+  if (!deleting.has(sample.id) && samples.includes(sample))
+    db.put(sample).catch(() => notify("не удалось сохранить настройку"));
+}
+function select(sample) {
+  if (deleting.has(sample.id) || !samples.includes(sample)) return;
+  selected = sample;
   if (narrowLayout()) $("library").classList.add("hidden");
   $("editor").classList.remove("hidden");
-  $("selectedName").textContent = s.label;
+  $("selectedName").textContent = sample.label;
   $("parameters").replaceChildren();
   for (const [key, title, min, max, step, unit] of params) {
     const label = document.createElement("label");
     label.className = "param";
     label.append(title);
     const out = document.createElement("span");
-    out.textContent = s.controls[key] + " " + unit;
+    out.textContent = sample.controls[key] + " " + unit;
     const input = document.createElement("input");
     input.type = "range";
     input.min = min;
     input.max = max;
     input.step = step;
-    input.value = s.controls[key];
+    input.value = sample.controls[key];
     input.setAttribute("aria-label", title);
     input.oninput = () => {
-      s.controls[key] = Number(input.value);
+      sample.controls[key] = Number(input.value);
       out.textContent = input.value + " " + unit;
-      engine.update(s);
+      engine.update(sample);
     };
-    input.onchange = () => {
-      db.put(s).catch(() => notify("Не удалось сохранить настройку"));
-    };
+    input.onchange = () => persist(sample);
     label.append(out, input);
     $("parameters").append(label);
   }
@@ -241,162 +274,143 @@ function select(s) {
   label.className = "param";
   const loop = document.createElement("input");
   loop.type = "checkbox";
-  loop.checked = s.controls.loop;
-  loop.onchange = () => {
-    s.controls.loop = loop.checked;
-    engine.update(s);
-    db.put(s).catch(() => notify("Не удалось сохранить настройку"));
-  };
+  loop.checked = sample.controls.loop;
+  loop.onchange = () => { sample.controls.loop = loop.checked; engine.update(sample); persist(sample); };
   label.append(loop, " Повторять звук");
   $("parameters").append(label);
   render();
 }
 $("closeEditor").onclick = () => $("editor").classList.add("hidden");
-$("playAll").onclick = () => {
-  stopScore();
-  play();
-};
-$("stopAll").onclick = () => {
-  stopScore();
-  render();
-};
-$("view").onclick = () => {
-  if (world) world.wide(!world.exterior);
-  $("view").textContent = world?.exterior ? "Приблизиться" : "Отдалиться";
-};
 $("help").onclick = () => $("helpDialog").showModal();
 $("closeHelp").onclick = () => $("helpDialog").close();
+
 async function preview(blob, name) {
-  if (!blob.size) throw Error("Пустой файл");
-  const a = await blob.arrayBuffer();
-  const b = await engineContext().decodeAudioData(a);
-  pending = { blob, duration: b.duration };
+  if (!blob.size) throw new Error("empty file");
+  const request = ++previewEpoch;
+  const buffer = await engine.decode(blob);
+  if (request !== previewEpoch) return;
+  if (!(buffer.duration > 0)) throw new Error("empty audio");
+  pending = { blob, duration: buffer.duration, buffer };
   if (previewURL) URL.revokeObjectURL(previewURL);
   previewURL = URL.createObjectURL(blob);
   $("preview").src = previewURL;
   $("label").value = name || "";
-  $("captureDialog").showModal();
+  if (!$("captureDialog").open) $("captureDialog").showModal();
 }
-let decodeContext;
-function engineContext() {
-  return (decodeContext ??= new AudioContext());
+
+function captureUI(state, seconds = 0) {
+  $("record").classList.toggle("recording", state === "recording");
+  $("record").disabled = importing || state === "permission" || state === "processing";
+  $("import").disabled = importing || state !== "idle";
+  $("record").querySelector("span").textContent =
+    state === "recording" ? "Стоп · " + seconds + " с" :
+    state === "permission" ? "Доступ к микрофону…" :
+    state === "processing" ? "Обработка…" : "Оставить звук";
 }
+
+const capture = createCapture({
+  getStream: () => navigator.mediaDevices.getUserMedia({ audio: true }),
+  Recorder: globalThis.MediaRecorder,
+  getMuted: () => engine.muted,
+  setMuted: (value) => engine.setMuted(value),
+  onState: captureUI,
+  onBlob: (blob) => preview(blob, ""),
+  onError: (error) => {
+    console.warn("recording:", error.message);
+    notify("не удалось записать звук. проверь доступ к микрофону или импортируй аудиофайл");
+  },
+});
+$("record").onclick = () => {
+  if (importing || pending) return;
+  if (capture.state === "recording") capture.stop();
+  else if (capture.state === "idle") { engine.cancelPreview(); capture.start(); }
+};
 $("import").onclick = () => {
-  $("file").click();
+  if (!importing && capture.state === "idle" && !pending) $("file").click();
 };
 $("file").onchange = async () => {
-  const f = $("file").files[0];
-  if (!f) return;
-  try {
-    if (f.size > 50 * 1024 * 1024) throw Error("Файл больше 50 МБ");
-    await preview(f, f.name.replace(/\.[^.]+$/, ""));
-  } catch (e) {
-    notify(
-      e.message === "Файл больше 50 МБ"
-        ? e.message
-        : "Этот аудиофайл не удалось прочитать",
-    );
-  }
+  const file = $("file").files[0];
   $("file").value = "";
-};
-$("record").onclick = async () => {
-  if (recorder?.state === "recording") {
-    recorder.stop();
-    return;
-  }
-  engine.master.mute = true;
-  engine.muted = true;
+  if (!file || importing || capture.state !== "idle" || pending) return;
+  importing = true;
+  captureUI(capture.state);
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    chunks = [];
-    recorder = new MediaRecorder(stream);
-    recorder.ondataavailable = (e) => {
-      if (e.data.size) chunks.push(e.data);
-    };
-    recorder.onstop = async () => {
-      clearInterval(timer);
-      stream.getTracks().forEach((t) => t.stop());
-      engine.master.mute = false;
-      engine.muted = false;
-      $("record").classList.remove("recording");
-      $("record").querySelector("span").textContent = "Оставить звук";
-      try {
-        await preview(new Blob(chunks, { type: recorder.mimeType }), "");
-      } catch {
-        notify("Запись не удалось прочитать");
-      }
-    };
-    recorder.start();
-    startedAt = Date.now();
-    $("record").classList.add("recording");
-    timer = setInterval(() => {
-      const seconds = Math.floor((Date.now() - startedAt) / 1000);
-      $("record").querySelector("span").textContent =
-        "Стоп · " + seconds + " с";
-      if (seconds >= 120) recorder.stop();
-    }, 250);
-  } catch (e) {
-    stream?.getTracks().forEach((t) => t.stop());
-    engine.master.mute = false;
-    engine.muted = false;
-    notify(
-      "Микрофон недоступен. Разреши доступ в браузере или импортируй аудиофайл.",
-    );
+    if (file.size > 50 * 1024 * 1024) throw new Error("Файл больше 50 МБ");
+    await preview(file, file.name.replace(/\.[^.]+$/, ""));
+  } catch (error) {
+    notify(error.message === "Файл больше 50 МБ" ? error.message : "этот аудиофайл не удалось прочитать");
+  } finally {
+    importing = false;
+    captureUI(capture.state);
   }
 };
 function clearPreview() {
+  previewEpoch++;
   $("preview").pause();
   $("preview").removeAttribute("src");
+  $("preview").load();
   if (previewURL) URL.revokeObjectURL(previewURL);
   previewURL = null;
   pending = null;
   $("captureDialog").close();
 }
-$("discard").onclick = clearPreview;
-$("captureDialog").addEventListener("cancel", clearPreview);
+$("discard").onclick = () => { if (!saving) clearPreview(); };
+$("captureDialog").addEventListener("cancel", (event) => {
+  event.preventDefault();
+  if (!saving) clearPreview();
+});
 $("save").onclick = async () => {
-  if (!pending) return;
-  $("save").disabled = true;
+  if (!pending || saving) return;
+  saving = true;
+  $("save").disabled = $("discard").disabled = true;
   try {
-    const occupied = new Set(samples.map((s) => s.part));
-    let part = PARTS.findIndex((_, i) => !occupied.has(i));
-    if (part < 0) part = samples.length % PARTS.length;
-    const s = {
-      id: crypto.randomUUID(),
-      timestamp: Date.now(),
-      label: $("label").value.trim() || "Звук " + (samples.length + 1),
-      ...pending,
-      part,
-      controls: db.defaults(),
+    const { blob, duration, buffer } = pending;
+    const sample = {
+      id: crypto.randomUUID(), timestamp: Date.now(),
+      label: $("label").value.trim().slice(0, 60) || "Звук " + (samples.length + 1),
+      blob, duration, part: assignPart(samples), controls: db.defaults(),
     };
-    await db.put(s);
-    samples.push(s);
+    await db.put(sample);
+    samples.push(sample);
     syncScene();
     clearPreview();
     render();
-    select(s);
+    select(sample);
     try {
-      await engine.add(s);
-      notify("звук сохранён");
-    } catch {
+      await engine.add(sample, buffer);
+      notify("звук сохранён · войдёт в следующую фразу");
+    } catch (error) {
+      console.warn("saved voice unavailable", error.message);
       notify("звук сохранён, но сейчас не воспроизводится");
     }
   } catch {
-    notify("Не удалось сохранить звук. Проверь свободное место в браузере.");
+    notify("не удалось сохранить звук. проверь свободное место в браузере");
   } finally {
-    $("save").disabled = false;
+    saving = false;
+    $("save").disabled = $("discard").disabled = false;
   }
 };
+
 try {
-  samples = (await db.all()).sort((a, b) => a.timestamp - b.timestamp);
-  render();
+  const records = await db.all();
+  samples = restoreSamples(records);
+  if (samples.length < records.length) notify("часть повреждённых записей скрыта");
 } catch {
-  notify(
-    "Локальное хранилище недоступно. Разреши хранение данных для этого сайта.",
-  );
+  notify("локальное хранилище недоступно. разреши хранение данных для этого сайта");
+} finally {
+  syncScene();
+  render();
+  $("enter").disabled = false;
 }
-window.addEventListener("pagehide", () => {
+const sampleTimer = setInterval(renderSamples, 600);
+const debugTimer = setInterval(renderDebug, 150);
+window.addEventListener("pagehide", (event) => {
+  capture.cancel();
   stopScore();
-  stream?.getTracks().forEach((t) => t.stop());
+  clearPreview();
+  if (!event.persisted) {
+    clearInterval(sampleTimer);
+    clearInterval(debugTimer);
+    engine.dispose();
+  }
 });
-setInterval(renderSamples, 600);
