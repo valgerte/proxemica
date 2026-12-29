@@ -8,7 +8,6 @@
     "test": "node tests/performance.mjs && node tests/session.mjs && node tests/live-settings.mjs && node tests/capture.mjs && node tests/architecture.mjs"
   },
   "dependencies": {
-    "@fontsource/geologica": "6.0.1",
     "@fontsource/golos-text": "6.0.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",

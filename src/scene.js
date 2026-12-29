@@ -1,6 +1,7 @@
 import { createQuartzMaterial, quartzSurface } from './quartz.js';
 import { createScanCloud, paintReveal } from './lidar.js';
 import { architectureGradient } from './palette.js';
+import { createIntroVortex } from './intro-vortex.js';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
@@ -14,7 +15,8 @@ const signalValue=db=>Number.isFinite(db)?clamp((db+70)/52,0,1):0;
 export class World{
   constructor(canvas,onSelect,onHover=()=>{}){
     this.canvas=canvas;this.onSelect=onSelect;this.onHover=onHover;
-    this.parts=[];this.entered=false;this.exterior=false;this.reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.parts=[];this.revealOrder=[];this.geometryReady=false;this.entered=false;this.exterior=false;this.motionMedia=matchMedia('(prefers-reduced-motion: reduce)');this.reduce=this.motionMedia.matches;
+    this.handleMotion=e=>{this.reduce=e.matches;this.dirty=true;};this.motionMedia.addEventListener?.('change',this.handleMotion);
     this.scene=new THREE.Scene();
     this.scene.fog=new THREE.FogExp2('#faf7f4',.0035);
     this.renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:true,powerPreference:'high-performance'});
@@ -22,7 +24,7 @@ export class World{
     this.renderer.setSize(innerWidth,innerHeight);
     this.renderer.toneMapping=THREE.NeutralToneMapping;this.renderer.toneMappingExposure=.94;
     this.camera=new THREE.PerspectiveCamera(42,innerWidth/innerHeight,.1,220);
-    this.camera.position.set(0,13,48);this.target=new THREE.Vector3(0,7.8,-3);
+    this.camera.position.set(0,13,48);this.target=new THREE.Vector3(0,7.8,-3);this.camera.lookAt(this.target);
     this.signal=new THREE.Vector4();this.signalTarget=new THREE.Vector4();
     this.yaw=0;this.pitch=0;this.zoom=1;this.hovered=null;this.selected=null;this.active=new Set();
     const pm=new THREE.PMREMGenerator(this.renderer),room=new RoomEnvironment();
@@ -33,7 +35,7 @@ export class World{
     this.gradient=architectureGradient();
     this.base=new THREE.MeshPhysicalMaterial(quartzSurface);
     this.quality=innerWidth<760?.55:1;this.detail=1;this.slowFrames=0;this.lastDetail=0;
-    this.build();
+    this.intro=createIntroVortex(this.gradient,this.renderer.getPixelRatio(),this.quality);this.scene.add(this.intro);this.introAlpha=1;
     this.ray=new THREE.Raycaster();this.pointer=new THREE.Vector2();
     this.handleClick=e=>{
       if(!this.entered||this.dragged)return;
@@ -146,6 +148,7 @@ export class World{
       this.scene.add(part.points);paintReveal(part);
     }
     if(this.renderer){this.makeAtmosphere();this.makeContactShadow();}
+    this.geometryReady=true;
   }
   makeAtmosphere(){
     const coords=[];
@@ -173,13 +176,13 @@ export class World{
   }
   setHover(trace){this.hovered=trace;this.dirty=true;}
   setSelection(trace,active=[]){this.selected=trace;this.active=new Set(active);this.dirty=true;}
-  enter(){this.entered=true;if(this.atmosphere)this.atmosphere.visible=true;if(this.camera)this.measureStage();this.dirty=true;}
+  enter(){if(this.renderer&&!this.geometryReady)this.build();this.entered=true;if(this.atmosphere)this.atmosphere.visible=true;if(this.camera)this.measureStage();this.dirty=true;}
   leave(){this.entered=false;this.setParts([]);this.signalTarget?.set(0,0,0,0);if(this.atmosphere)this.atmosphere.visible=false;if(this.camera)this.measureStage();}
   wide(value){this.exterior=value;this.zoom=1;this.yaw=0;this.pitch=0;this.dirty=true;}
   dispose(){
     cancelAnimationFrame(this.frame);
     for(const [type,handler] of [['click',this.handleClick],['pointerdown',this.handleDown],['pointermove',this.handleMove],['pointerup',this.handleUp],['pointercancel',this.handleLeave],['pointerleave',this.handleLeave],['wheel',this.handleWheel]])this.canvas.removeEventListener(type,handler);
-    window.removeEventListener('resize',this.handleResize);this.stageObserver?.disconnect();
+    window.removeEventListener('resize',this.handleResize);this.motionMedia?.removeEventListener?.('change',this.handleMotion);this.stageObserver?.disconnect();
     this.scene.traverse(o=>{o.geometry?.dispose();for(const m of Array.isArray(o.material)?o.material:[o.material])m?.dispose()});this.base.dispose();this.env.dispose();this.renderer.dispose();
   }
   measureStage(){
@@ -206,8 +209,20 @@ export class World{
         this.detail=Math.max(.56,this.detail*.8);this.lastDetail=time;this.slowFrames=0;
         const dpr=Math.max(.8,this.renderer.getPixelRatio()*.84);this.renderer.setPixelRatio(dpr);
         for(const part of this.revealOrder.flat())part.points.material.uniforms.pixelRatio.value=dpr;
+        if(this.intro)this.intro.material.uniforms.pixelRatio.value=dpr;
         this.dirty=true;
       }
+    }
+    if(this.intro){
+      const target=this.entered?0:1, old=this.introAlpha;
+      this.introAlpha=this.reduce?target:THREE.MathUtils.lerp(old,target,1-Math.exp(-dt*5));
+      if(Math.abs(this.introAlpha-target)<.003)this.introAlpha=target;
+      this.intro.visible=this.introAlpha>.003;
+      this.intro.material.uniforms.opacity.value=this.introAlpha;
+      this.intro.material.uniforms.time.value=this.reduce?0:time;
+      const ready=Boolean(this.gradient?.image);
+      if(old!==this.introAlpha||this.intro.visible&&(!this.reduce||ready!==this.introGradientReady))this.dirty=true;
+      this.introGradientReady=ready;
     }
     let earlierPending=false;
     for(const batch of this.revealOrder){
@@ -243,6 +258,7 @@ export class World{
         u.audio.value.copy(this.signal);u.highlight.value=focus;u.time.value=time;
         for(const m of part.meshes){const s=m.material.userData;s.audio.value.copy(this.signal);s.highlight.value=focus;s.time.value=time;}
       }
+      this.canvas.dataset.intro=String(Boolean(this.intro?.visible));
       this.canvas.dataset.built=String(this.revealOrder.filter(batch=>batch.every(p=>p.progress===1)).length);
       this.canvas.dataset.flight=String(Math.max(0,...this.revealOrder.flat().filter(p=>p.target>p.progress).map(p=>p.progress)).toFixed(3));
       if(this.shadow){const amount=Math.max(...this.revealOrder.flat().map(p=>p.progress));this.shadow.visible=amount>.45;this.shadow.material.uniforms.amount.value=amount*.12;}

@@ -19,21 +19,24 @@ export default function App(){
       <header className="topbar">
         <a className="brand" href={import.meta.env.BASE_URL} onClick={restartAtHome} aria-label="Проксемика: на стартовый экран"><Wordmark/></a>
         <div className="top-tools hidden" id="topTools">
-          <label className="theme-control"><span>Музыкальное состояние</span>
+          <label className="theme-control">
             <select id="theme" aria-label="Музыкальное состояние">{PRESETS.map(([id,label])=><option key={id} value={id}>{label}</option>)}</select>
           </label>
           <div className="navigation"><button id="view">Отдалиться</button><button id="finish" title="Завершить исполнение и вернуться к началу" aria-label="Завершить исполнение">Завершить</button></div>
         </div>
       </header>
       <section className="intro" id="intro">
-        <button id="enter" disabled>Коснуться тишины <span aria-hidden="true">↗</span></button>
-        <p>Аудиовизуальный синтезатор</p>
+        <button id="enter" className="action outlined" disabled>Коснуться тишины</button>
       </section>
       <div id="stage" className="sr-only" aria-live="polite">
         <span id="stageNumber">00</span><span id="stageTitle">Тишина</span>
       </div>
       <footer id="dock" className="hidden">
         <div className="dock-details">
+          <section id="effectsPanel" className="detail hidden" aria-label="Эффекты">
+            <div className="panel-head"><strong id="effectTarget">Вся композиция</strong><button id="resetScope" type="button">Сбросить</button><button id="openEditor" type="button" aria-expanded="false" aria-controls="editor" disabled>Параметры следа</button><button id="closeEffects" aria-label="Закрыть эффекты">×</button></div>
+            <div id="effects"></div>
+          </section>
           <section id="editor" className="detail hidden" aria-label="Параметры выбранного следа">
             <div className="panel-head"><strong id="selectedName">Звучание</strong><button id="deleteSelected" type="button">Удалить след</button><button id="closeEditor" aria-label="Закрыть параметры">×</button></div>
             <div id="parameters"></div>
@@ -62,18 +65,15 @@ export default function App(){
               <select id="scope" aria-label="Область управления"><option value="global">Вся композиция</option><option value="local">Выбранный след</option></select>
               <button id="randomScore" type="button" title="Новая вариация со следующего цикла (V)" aria-label="Случайная вариация">Случайно</button>
               <button id="autoScore" type="button" aria-pressed="false" title="Автоматизация (A)">Авто</button>
-              <button id="resetScope" type="button">Сбросить</button>
+              <button id="openEffects" type="button" aria-expanded="false" aria-controls="effectsPanel">Эффекты</button>
             </div>
-            <div id="effects"></div>
-            <div className="effect-bottom"><span id="effectTarget">Вся композиция</span><button id="openEditor" type="button" aria-expanded="false" aria-controls="editor" disabled>Параметры следа</button></div>
           </section>
         </div>
       </footer>
       <div id="notice" role="status" aria-live="polite"></div>
       <dialog id="captureDialog">
         <h2>Звуковой след</h2>
-        <input id="label" maxLength="60" placeholder="Название звука" aria-label="Название записи"/>
-        <audio id="preview" controls/>
+        <audio id="preview" controls aria-label="Прослушать запись"/>
         <div className="dialog-actions"><button id="discard">Не сохранять</button><button id="save" className="primary">Оставить</button></div>
       </dialog>
     </div>
