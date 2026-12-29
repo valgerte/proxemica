@@ -173,3 +173,15 @@ header nav button {
 .live-row[data-pending=true] .live-grid button[data-sounding=true][aria-pressed=false] { box-shadow:inset 0 -3px 0 #9e505f80; }
 .live-row[data-pending=true] .live-grid button[aria-pressed=true]:not([data-sounding=true]) { box-shadow:inset 0 -3px 0 #fff5eeaa; }
 @media(max-width:600px) { #live-expression { grid-template-columns:1fr; gap:4px; } }
+/* Functional controls, retaining the current visual language. */
+#count{display:inline}
+#library{left:auto;right:32px;max-height:calc(100dvh - 230px)}
+#editor{max-height:calc(100dvh - 225px);overflow:auto}
+#scope, #performancePanel select{pointer-events:auto;font:inherit;color:inherit;background:#fff7ef9c;border:1px solid #81546040;border-radius:12px;padding:8px;max-width:100%}
+#playAll[aria-pressed=true] .play-icon{border:0;width:10px;height:10px;background:currentColor}
+#position{white-space:nowrap;font-size:10px}
+#repeat[aria-pressed=true]{background:#fff7ef9c}
+#performancePanel .live-range{min-width:0}
+@media(max-width:800px){#library{left:auto;right:15px}#position{display:inline}.transport{flex-wrap:wrap}}
+
+#parameters select {pointer-events:auto;font:inherit;color:inherit;width:100%;margin-top:8px;padding:8px;border:1px solid #81546040;border-radius:12px;background:#fff7ef9c}

@@ -1,53 +1,40 @@
 import { PULSES_PER_PHRASE, PULSE_SECONDS, sampleStep } from "./performance.js";
-import { clamp } from "./modulation.js";
-
-// Only metadata enters the scheduler. No Blob, decoding or DOM access here.
-// Nine architectural parts each own a grid position. Additional takes rotate
-// fairly within a part, instead of piling onto the same pulse.
-export function planSamples(samples, phraseNumber, profile, form) {
-  const groups = Array.from({ length: 9 }, () => []);
+import { clamp, hashUnit, lfo, smoothRandom } from "./modulation.js";
+import { normalizeSequence } from "./sample-data.js";
+export function planSamples(samples, cycle, profile, form, length = PULSES_PER_PHRASE, stepSeconds = PULSE_SECONDS) {
+  const events = [];
+  const occupied = new Set();
   for (const sample of samples) {
-    if (Number.isInteger(sample.part) && groups[sample.part]) groups[sample.part].push(sample);
-  }
-  const events = groups.flatMap((group, part) => {
-    if (!group.length) return [];
-    const sample = group[phraseNumber % group.length];
-    return [{ id: sample.id, part, step: sampleStep(part, profile), repeat: false }];
-  });
-  const primary = [...events];
-  const occupied = new Set(events.map((e) => e.step));
-  // Optional echoes are musical events, not extra architectural parts.
-  const density = Number.isFinite(profile.rhythmDensity) ? profile.rhythmDensity : form.density;
-  const echoes = Math.min(primary.length, Math.max(0, Math.floor((density - 0.48) * 7)));
-  for (let n = 0; n < echoes; n++) {
-    const item = primary[(phraseNumber + n) % primary.length];
-    const free = Array.from({ length: PULSES_PER_PHRASE }, (_, i) => i)
-      .filter((i) => !occupied.has(i) && Math.abs(i - item.step) >= 4);
-    if (!free.length) continue;
-    const step = free[(profile.serial + phraseNumber + n) % free.length];
+    if (sample.enabled === false || sample.part < 0 || sample.part > 5) continue;
+    const seq = normalizeSequence(sample.sequence);
+    if(sample.auto) { const curve=lfo(cycle,7,sample.part/6); seq.density=clamp(seq.density+(curve-.5)*.5); seq.duration=clamp(seq.duration*(.8+curve*.4),.15,2.4); }
+    if (hashUnit(sample.part+11, cycle) >= seq.probability) continue;
+    let step = (seq.step < 0 ? sampleStep(sample.part,profile) : seq.step) % length;
+    while (occupied.has(step) && occupied.size < length) step = (step + 1) % length;
+    if (occupied.has(step)) continue;
     occupied.add(step);
-    events.push({ ...item, step, repeat: true });
+    events.push({ id:sample.id, part:sample.part, step, repeat:false, seq, seconds:Math.min(seq.duration,(length-step)*stepSeconds) });
+    if (seq.density > .6 && hashUnit(sample.part+41,cycle) < seq.density) {
+      const extra=(step+Math.floor(length/2))%length;
+      if (!occupied.has(extra)) { occupied.add(extra); events.push({id:sample.id,part:sample.part,step:extra,repeat:true,seq,seconds:Math.min(seq.duration,(length-extra)*stepSeconds)}); }
+    }
   }
-  events.sort((a, b) => a.step - b.step);
-  return events.map((e, index) => {
-    const next = events.slice(index + 1).find((other) => other.id === e.id);
-    const available = ((next?.step ?? PULSES_PER_PHRASE) - e.step) * PULSE_SECONDS;
-    return {
-      ...e,
-      seconds: Math.min(2.4, available, 1.35 + density * 1.05),
-      gain: -Math.max(0, primary.length - 1) * 0.70 - (e.repeat ? 4 : 0),
-    };
+  events.sort((a,b)=>a.step-b.step);
+  return events.map((e,i)=>{
+    const next=events.slice(i+1).find(x=>x.id===e.id);
+    return {...e, seconds:Math.min(e.seconds,((next?.step??length)-e.step)*stepSeconds),gain:-Math.max(0,samples.length-1)*.7-(e.repeat?4:0)};
   });
 }
-
-// Score-only treatment; audition always uses the unchanged saved settings.
-export function sampleMix(controls, event, frame) {
-  const spatial = (event.part / 8 - 0.5) * 0.36;
+export function sampleMix(controls, event, frame, auto = false) {
+  const pulse=frame.pulse??0, id=event.part+7;
+  const local = auto ? lfo(pulse,19+id,id/7)-.5 : 0;
+  const drift = auto ? smoothRandom(pulse,17,id)-.5 : 0;
   return {
-    volume: clamp(controls.volume + event.gain + frame.form.levels.samples, -60, 0),
-    pan: clamp(controls.pan + spatial + frame.profile.pan + frame.mod.panOffset, -1, 1),
-    filter: clamp(controls.filter * frame.form.brightness * frame.profile.brightness * frame.mod.filterRatio, 100, 18000),
-    delay: clamp(controls.delay + frame.profile.echo * 0.12, 0, 0.65),
-    reverb: clamp(controls.reverb + frame.form.space * 0.20 + (frame.profile.halo - 0.30) * 0.35 + frame.mod.spaceOffset, 0, 0.8),
+    volume: clamp(controls.volume+event.gain+frame.form.levels.samples+local*4,-60,0),
+    pan: controls.panOn===false?0:clamp(controls.pan+(event.part/5-.5)*.36+frame.profile.pan+frame.mod.panOffset+local*.5,-1,1),
+    filter: controls.filterOn===false?18000:clamp(controls.filter*frame.form.brightness*frame.profile.brightness*frame.mod.filterRatio*(1+drift*.5),100,18000),
+    delay: controls.delayOn===false?0:clamp(controls.delay+frame.profile.echo*.12+drift*.12,0,.65),
+    reverb: controls.reverbOn===false?0:clamp(controls.reverb+frame.form.space*.2+(frame.profile.halo-.3)*.35+frame.mod.spaceOffset+local*.15,0,.8),
+    resonance: controls.resonanceOn===false?.1:(controls.resonance??.7),
   };
 }

@@ -31,7 +31,7 @@ export function formAt(pulse) {
 
 export function createConductor(context = {}) {
   let targetDistance = context.exterior ? 1 : 0;
-  let targetParts = clamp((context.parts || 0) / 9);
+  let targetParts = clamp((context.parts || 0) / 6);
   let densityTarget = Number.isFinite(context.density) ? clamp(context.density) : 0.5;
   let densityControl = densityTarget;
   let distance = targetDistance;
@@ -39,7 +39,7 @@ export function createConductor(context = {}) {
   return {
     setContext({ exterior, parts, density } = {}) {
       if (exterior !== undefined) targetDistance = exterior ? 1 : 0;
-      if (Number.isFinite(parts)) targetParts = clamp(parts / 9);
+      if (Number.isFinite(parts)) targetParts = clamp(parts / 6);
       if (Number.isFinite(density)) densityTarget = clamp(density);
     },
     compute(pulse) {

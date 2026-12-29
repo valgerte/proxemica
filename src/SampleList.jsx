@@ -17,10 +17,11 @@ export default function SampleList({
     >
       <button
         type="button"
-        aria-label={"Воспроизвести или остановить " + sample.label}
+        aria-label={"Включить или выключить " + sample.label}
+        aria-pressed={isPlaying(sample.id)}
         onClick={() => onToggle(sample)}
       >
-        {isPlaying(sample.id) ? "Ⅱ" : "▷"}
+        {isPlaying(sample.id) ? "■" : "▷"}
       </button>
       <button type="button" className="name" onClick={() => onSelect(sample)}>
         {sample.label}

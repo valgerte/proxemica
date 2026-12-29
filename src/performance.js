@@ -7,7 +7,7 @@ import { applyPatterns, normalizeLiveSettings } from "./live-settings.js";
 export { PULSES_PER_PHRASE, PULSE_SECONDS } from "./conductor.js";
 
 // Authored base grid. Variations maintain the pulse and a reliable downbeat.
-const BASE_SLOTS = [0, 3, 6, 8, 9, 11, 12, 13, 15];
+const BASE_SLOTS = [0, 3, 6, 8, 11, 13];
 // An authored automation timeline: independent of the performer's dice draws.
 const AUTO_SEED = 0x5052584d;
 const int = (random, min, max) => min + Math.floor(random() * (max - min + 1));
@@ -19,10 +19,10 @@ export function generateProfile(seed, serial, density, varied) {
   const shift = varied ? int(rand, 0, 15) : 0;
   const rhythmDensity = clamp(density + (varied ? (rand() - 0.5) * 0.24 : 0));
   const sampleSlots = BASE_SLOTS.map((step) => (step + shift) % PULSES_PER_PHRASE);
-  // Swap occupied positions with free grid cells: all nine slots remain unique.
+  // Swap occupied positions with free grid cells: all six slots remain unique.
   if (varied) {
     for (let i = 0; i < 3; i++) {
-      const index = int(rand, 0, 8);
+      const index = int(rand, 0, 5);
       const free = Array.from({ length: 16 }, (_, n) => n).filter((n) => !sampleSlots.includes(n));
       sampleSlots[index] = free[int(rand, 0, free.length - 1)];
     }
@@ -51,6 +51,7 @@ export function createPerformance(phraseCount, random = Math.random, context = {
   const conductor = createConductor({ ...context, density: live.density });
   const modulation = createModulation(AUTO_SEED, context.auto, live.depths);
   let phraseIndex = -1;
+  let length = live.length, cycleStart = 0, phraseNumber = -1, repeat = Boolean(context.repeat);
   let auto = Boolean(context.auto);
   let autoRandom = auto && Boolean(context.autoRandom);
   let pendingSeed = context.randomPending ? drawSeed() : null;
@@ -58,6 +59,7 @@ export function createPerformance(phraseCount, random = Math.random, context = {
   let profileSeed = 0;
   let profileSerial = 0;
   let lastHoldSlot = -1;
+  let resetPending = false;
 
   function next(form, mod, phraseNumber) {
     const randomSource = pendingSeed !== null ? "manual" : autoRandom ? "auto" : null;
@@ -73,16 +75,23 @@ export function createPerformance(phraseCount, random = Math.random, context = {
       profileSeed = selectedSeed;
       profileSerial = serial;
     } else {
-      phraseIndex = (phraseIndex + 1) % phraseCount;
-      if (auto && live.autoRhythm && changedHold) {
+      if (!repeat || phraseIndex < 0) {
+        const advance = live.preset==="refraction"?2:live.preset==="echoes"?3:live.preset==="silence"&&phraseNumber%2?0:1;
+        phraseIndex = phraseIndex < 0 ? 0 : (phraseIndex + advance) % phraseCount;
+      }
+      if (auto && live.autoRhythm && changedHold && !repeat) {
         serial++;
         profileSeed = AUTO_SEED ^ Math.floor(mod.hold * 2147483647);
         profileSerial = holdSlot;
       }
     }
     // The chosen rhythmic character persists until Random or the next held Auto value.
-    const generatedProfile = generateProfile(profileSeed, profileSerial, form.density, serial > 0);
+    const generatedProfile = repeat && variation && !wasRandom && !resetPending ? variation.generatedProfile : generateProfile(profileSeed, profileSerial, form.density, serial > 0);
+    resetPending = false;
     const currentProfile = applyPatterns(generatedProfile, live.patterns);
+    for(const field of ["keys","strings","breaths","mineral"]) currentProfile[field] = currentProfile[field].filter(step=>step<length);
+    currentProfile.noteShift = wasRandom || serial>0 ? [0,3,5,7,12][Math.floor(hashUnit(profileSeed, 92)*5)] : 0;
+    currentProfile.velocity = variedVelocity(live.preset);
     pendingSeed = null;
     lastHoldSlot = holdSlot;
     return {
@@ -91,8 +100,9 @@ export function createPerformance(phraseCount, random = Math.random, context = {
     };
   }
   let variation;
+  const variedVelocity = preset => ({silence:.55,refraction:.85,breathing:.75,echoes:.65,crystallization:1}[preset] ?? .75);
   return {
-    randomize() { if (pendingSeed === null) pendingSeed = drawSeed(); },
+    randomize() { pendingSeed = drawSeed(); },
     setAuto(value) {
       auto = Boolean(value);
       modulation.setAuto(auto);
@@ -100,6 +110,8 @@ export function createPerformance(phraseCount, random = Math.random, context = {
       if (auto) lastHoldSlot = -1;
     },
     setAutoRandom(value) { autoRandom = auto && Boolean(value); },
+    setRepeat(value) { repeat = Boolean(value); },
+    resetVariation() { pendingSeed=null; profileSeed=profileSerial=serial=0; resetPending=true; },
     setContext: conductor.setContext,
     setLiveSettings(value) {
       const next = normalizeLiveSettings(value);
@@ -112,15 +124,16 @@ export function createPerformance(phraseCount, random = Math.random, context = {
     tick(controlTick) {
       const position = controlTick / CONTROL_DIVISION;
       const pulse = Math.floor(position);
-      const step = pulse % PULSES_PER_PHRASE;
-      const phraseNumber = Math.floor(pulse / PULSES_PER_PHRASE);
       const onPulse = controlTick % CONTROL_DIVISION === 0;
-      const boundary = onPulse && step === 0;
-      const form = conductor.compute(position);
+      const boundary = onPulse && (phraseNumber < 0 || pulse >= cycleStart + length);
+      if (boundary) { phraseNumber++; cycleStart = pulse; length = live.length; }
+      const step = pulse - cycleStart;
+      const base = conductor.compute(position);
       const mod = modulation.compute(position);
+      const form = {...base,density:clamp(base.density+mod.amount*(mod.drift-.5)*.24)};
       if (boundary || !variation) variation = next(form, mod, phraseNumber);
       return {
-        ...variation, form, mod, live, pulse, step, phraseNumber, onPulse, boundary,
+        ...variation, form, mod, live, pulse, step, length, phraseNumber, onPulse, boundary,
         pending: pendingSeed !== null, auto, autoRandom,
         wasRandom: boundary && variation.wasRandom,
         randomSource: boundary ? variation.randomSource : null,
@@ -130,7 +143,7 @@ export function createPerformance(phraseCount, random = Math.random, context = {
 }
 
 export function sampleStep(part, profile) {
-  return Number.isInteger(part) && part >= 0 && part < 9
+  return Number.isInteger(part) && part >= 0 && part < 6
     ? profile.sampleSlots[part] : -1;
 }
 
