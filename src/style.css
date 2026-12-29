@@ -199,7 +199,7 @@ dialog audio{width:100%;margin-bottom:16px}
   #effectsPanel .effect button{font-size:11px}
   #effectsPanel .panel-head{flex-wrap:wrap}
   #effectsPanel .panel-head strong{flex-basis:100%}
-  #notice{top:57px;right:10px}
+  #notice{top:94px;right:10px}
 }
 @media(max-width:390px){.entered .brand{font-size:15px}.top-tools{margin-left:112px}.theme-control select{min-width:132px;max-width:145px;font-size:11px}.navigation{gap:2px}.transport-main{grid-template-columns:30px minmax(40px,1fr) 81px}.capture button{font-size:10px}.quick-effects .effect button{font-size:8px}}
 @media(max-width:365px){.entered .brand{font-size:13px}.top-tools{margin-left:100px}.theme-control select{min-width:120px;max-width:130px}.navigation button{font-size:9px}}

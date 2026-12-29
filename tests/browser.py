@@ -194,6 +194,9 @@ def run(url, sample_file):
               measure.style.cssText='position:absolute;visibility:hidden;white-space:nowrap;font:'+cs.font;
               document.body.append(measure);const fits=measure.getBoundingClientRect().width <= e.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight)-12;
               measure.remove();return fits;}""")
+            page.locator("#randomScore").click()
+            expect(page.locator("#notice")).not_to_be_empty()
+            assert page.evaluate("document.querySelector('#notice').getBoundingClientRect().top >= document.querySelector('.navigation').getBoundingClientRect().bottom+4")
             page.screenshot(path=str(screenshots/"04-phone.png"))
             page.locator("#finish").click()
             expect(page.locator("#intro")).to_be_visible()
