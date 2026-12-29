@@ -15,8 +15,8 @@ export default function SequenceControls({ settings, frame, fallback, trace, pla
   return <section className="inline-sequence" data-track={trace ? "trace" : voice} data-pending={String(waiting)} data-mode={manual ? "manual" : "generator"}
     data-sounding={(trace ? (frame?.plan ?? []).filter(e => e.id === trace.id).map(e => e.step) : frame?.profile?.[field] ?? []).join(",")}>
     <div className="sequence-options">
-      <label className="sequence-voice"><span>Ритм</span>{trace
-        ? <span className="sequence-trace">{trace.label}</span>
+      <label className="sequence-voice"><span>{trace ? "Ритм следа" : "Ритм"}</span>{trace
+        ? null
         : <select aria-label="Голос для ритма" value={voice} onChange={e => setVoice(e.target.value)}>{VOICE_IDS.map(id => <option value={id} key={id}>{TRACK_LABELS[id]}</option>)}</select>}</label>
       <select aria-label="Длина цикла" title="Длина цикла в шагах" value={settings.length} onChange={e => onLength(Number(e.target.value))}>{[8,12,16].map(n => <option value={n} key={n}>{n}</option>)}</select>
       <button type="button" className="sequence-reset" onClick={reset} disabled={!manual} title="Вернуть автоматический ритм" aria-label="Вернуть автоматический ритм">К генерации</button>

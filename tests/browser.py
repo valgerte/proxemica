@@ -150,6 +150,7 @@ def run(url, sample_file):
             expect(page.locator("#scope option")).to_have_count(7)
             page.locator("#scope").select_option("trace-5")
             expect(page.locator('.trace[data-trace="5"]')).to_have_attribute("data-selected","true")
+            assert page.locator(".effect-actions").evaluate("e => Array.from(e.children).every(c=>Math.abs(c.getBoundingClientRect().top-e.firstElementChild.getBoundingClientRect().top)<6)")
             page.screenshot(path=str(screenshots/"02-six-traces.png"))
             print("PASS six traces, real recording, capacity guard and crystalline construction",flush=True)
             page.locator("#autoScore").click()
