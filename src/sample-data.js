@@ -49,7 +49,7 @@ export function restoreSamples(records) {
 
 export function normalizeSequence(value = {}) {
   const num = (key, min, max, fallback) => Number.isFinite(value?.[key]) ? clamp(value[key], min, max) : fallback;
-  return { step: num("step", -1, 15, -1), density: num("density", 0, 1, 0.5),
+  return { step: Math.round(num("step", -1, 15, -1)), density: num("density", 0, 1, 0.5),
     probability: num("probability", 0, 1, 1), duration: num("duration", 0.15, 2.4, 1.8),
     note: Math.round(num("note", -12, 12, 0)), octave: Math.round(num("octave", -1, 1, 0)) };
 }

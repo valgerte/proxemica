@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "build": "vite build",
-    "test": "node tests/performance.mjs && node tests/session.mjs && node tests/live-settings.mjs && node tests/capture.mjs && node tests/architecture.mjs"
+    "test": "node tests/performance.mjs && node tests/session.mjs && node tests/live-settings.mjs && node tests/capture.mjs && node tests/architecture.mjs && node tests/audio-score.mjs"
   },
   "dependencies": {
     "@fontsource/golos-text": "6.0.0",

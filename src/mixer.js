@@ -8,7 +8,7 @@ export function levelOf(meter) {
 // Each synthesised voice has individual level, pan, mute and effect sends.
 // The dry path and sends share the mute gate (automation cannot unmute it).
 export function createChannel(mix, echo, halo, initialPan = 0) {
-  const pan = new Tone.Panner(initialPan);
+  const pan = new Tone.Panner({pan:initialPan,channelCount:2});
   const volume = new Tone.Volume(-15);
   const gate = new Tone.Gain(1);
   const echoSend = new Tone.Gain(0.15).connect(echo);

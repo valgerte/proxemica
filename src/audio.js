@@ -3,19 +3,23 @@ import { sampleWindow } from "./performance.js";
 import { sampleMix } from "./sample-sequence.js";
 import { levelOf } from "./mixer.js";
 import { TRACE_THEMES, traceMotif } from "./themes.js";
+import { analyzeSample } from "./sample-level.js";
+import { HARMONY } from "./score.js";
 
 class SampleChannel {
-  constructor(buffer, output, space, controls, measure=false) {
+  constructor(buffer, output, space, controls, measure=false, normalization=1) {
     this.player = new Tone.Player(buffer);
     this.filter = new Tone.Filter({frequency:controls.filter,type:"lowpass",Q:controls.resonance??.7});
     this.delay = new Tone.FeedbackDelay(0.45, 0.25);
     this.dry = new Tone.Gain(1 - controls.reverb).connect(output);
     this.space = new Tone.Gain(controls.reverb).connect(space);
-    this.pan = new Tone.Panner(controls.pan);
+    this.pan = new Tone.Panner({pan:controls.pan,channelCount:2});
     this.volume = new Tone.Volume(controls.volume);
-    this.player.chain(this.filter, this.delay, this.pan, this.volume);
-    this.grains = new Tone.GrainPlayer({url:buffer,grainSize:.16,overlap:.04}).connect(this.filter);
-    this.theme = new Tone.PolySynth({voice:Tone.Synth,maxPolyphony:4,options:{oscillator:{type:"sine"},volume:-10,envelope:{attack:.025,decay:.19,sustain:.3,release:.22}}}).connect(this.filter);
+    this.sourceGain=new Tone.Gain(normalization).connect(this.filter);
+    this.player.connect(this.sourceGain);
+    this.filter.chain(this.delay, this.pan, this.volume);
+    this.grains = new Tone.GrainPlayer({url:buffer,grainSize:.16,overlap:.04}).connect(this.sourceGain);
+    this.theme = new Tone.PolySynth({voice:Tone.Synth,maxPolyphony:4,options:{oscillator:{type:"sine"},volume:-25,envelope:{attack:.025,decay:.12,sustain:.12,release:.18}}}).connect(this.filter);
     this.gate = new Tone.Gain(1); this.volume.connect(this.gate); this.gate.fan(this.dry,this.space);
     if(measure){this.meter=new Tone.Meter({channelCount:2,smoothing:.5});this.gate.connect(this.meter);}
     this.player.playbackRate = controls.rate;
@@ -32,7 +36,7 @@ class SampleChannel {
     this.volume.volume.setTargetAtTime(c.volume, time, 0.09);
   }
   dispose() {
-    [this.theme, this.grains, this.player, this.filter, this.delay, this.pan, this.volume, this.gate, this.dry, this.space,this.meter].forEach((node) => node?.dispose());
+    [this.theme, this.grains, this.player, this.sourceGain, this.filter, this.delay, this.pan, this.volume, this.gate, this.dry, this.space,this.meter].forEach((node) => node?.dispose());
   }
 }
 
@@ -42,10 +46,13 @@ export class SoundEngine {
     this.loading = new Map();
     this.epoch = 0;
     this.playbackGate=new Tone.Gain(0).toDestination();
-    this.master = new Tone.Volume(-5).connect(this.playbackGate);
+    this.recordingGate=new Tone.Gain(1).connect(this.playbackGate);
+    this.master = new Tone.Volume(-5).connect(this.recordingGate);
     this.limiter = new Tone.Limiter(-2).connect(this.master);
-    this.compressor = new Tone.Compressor({threshold:-14,ratio:2,attack:.02,release:.25}).connect(this.limiter);
-    this.masterPan = new Tone.Panner(0).connect(this.compressor);
+    this.compressor = new Tone.Compressor({threshold:-12,ratio:1.6,attack:.025,release:.2}).connect(this.limiter);
+    // Tone.Panner defaults to one input channel. A stereo master must never
+    // downmix the individual instrument pans and stereo effect returns.
+    this.masterPan = new Tone.Panner({pan:0,channelCount:2}).connect(this.compressor);
     this.masterReverb = new Tone.Freeverb({roomSize:.75,dampening:2800,wet:0}).connect(this.masterPan);
     this.masterDelay = new Tone.FeedbackDelay({delayTime:.45,feedback:.22,wet:0}).connect(this.masterReverb);
     this.input = new Tone.Filter({frequency:18000,type:"lowpass",Q:.7}).connect(this.masterDelay);
@@ -98,15 +105,16 @@ export class SoundEngine {
     // Deletion during decoding must never resurrect a removed voice.
     if (this.loading.get(id) !== token) return null;
     const controls = { ...token.sample.controls };
-    const preview = new SampleChannel(buffer, this.previewBus, this.previewSpace, controls);
+    const normalization=analyzeSample(buffer);
+    const preview = new SampleChannel(buffer, this.previewBus, this.previewSpace, controls,false,normalization.gain);
     let score;
     try {
-      score = new SampleChannel(buffer, this.scoreBus, this.scoreSpace, controls,true);
+      score = new SampleChannel(buffer, this.scoreBus, this.scoreSpace, controls,true,normalization.gain);
     } catch (error) {
       preview.dispose();
       throw error;
     }
-    const voice = { preview, score, duration: buffer.duration, controls, buffer, enabled: token.sample.enabled !== false, auto: Boolean(token.sample.auto) };
+    const voice = { preview, score, duration: buffer.duration, controls, buffer, normalization, reverseBuffer:null, enabled: token.sample.enabled !== false, auto: Boolean(token.sample.auto) };
     score.theme.set({oscillator:{type:TRACE_THEMES[token.sample.part]?.wave??"sine"},envelope:{attack:.018 + token.sample.part*.008}});
     this.voices.set(id, voice);
     this.update(token.sample);
@@ -122,6 +130,7 @@ export class SoundEngine {
     if (!voice) return;
     const c = voice.controls = { ...sample.controls };
     voice.auto=Boolean(sample.auto); voice.enabled=sample.enabled!==false;
+    if(!this.active.has(sample.id))this.prepareDirection(voice,voice.score);
     voice.score.gate.gain.rampTo(voice.enabled?1:0,.04);
     const player = voice.preview.player;
     player.playbackRate = c.rate;
@@ -142,17 +151,27 @@ export class SoundEngine {
     await this.add(sample);
     const voice = this.voices.get(sample.id);
     if (epoch !== this.epoch || !voice) return false;
-    const { player } = voice.preview;
-    this.previewBus.gain.rampTo(1, 0.025);
-    if (player.state === "started") player.stop();
-    else player.start();
+    const { preview,controls:c }=voice;
+    this.previewBus.gain.rampTo(1,.025);
+    this.playbackGate.gain.rampTo(1,.025); // preview works with transport stopped
+    if(preview.player.state==="started"||preview.grains.state==="started"){
+      preview.player.stop();preview.grains.stop();
+    }else{
+      const granular=c.grain||(c.pitchOn!==false&&c.pitch!==0);
+      const player=granular?preview.grains:preview.player;
+      this.prepareDirection(voice,preview);
+      player.playbackRate=c.rate;player.loop=c.loop;
+      if(granular){player.detune=(c.pitchOn===false?0:c.pitch)*100;}
+      const offset=Math.min(voice.duration*.8,Math.max(0,voice.duration*c.offset));
+      player.start(undefined,offset);
+    }
     return true;
   }
 
   cancelPreview() {
     this.epoch++;
     this.previewBus.gain.rampTo(0, 0.025);
-    for (const voice of this.voices.values()) voice.preview.player.stop();
+    for (const voice of this.voices.values()) {voice.preview.player.stop();voice.preview.grains.stop();}
   }
 
   beginScore() {
@@ -160,39 +179,47 @@ export class SoundEngine {
     this.updateScoreGain(0.04);
   }
 
+  prepareDirection(voice,channel){
+    const direction=Boolean(voice.controls.reverse);
+    if(channel.direction===direction)return;
+    if(direction&&!voice.reverseBuffer){
+      const source=voice.buffer;
+      const data=Tone.getContext().rawContext.createBuffer(source.numberOfChannels,source.length,source.sampleRate);
+      for(let i=0;i<source.numberOfChannels;i++){
+        const copy=Float32Array.from(source.getChannelData(i));copy.reverse();data.copyToChannel(copy,i);
+      }
+      voice.reverseBuffer=data;
+    }
+    const buffer=direction?voice.reverseBuffer:voice.buffer;
+    channel.player.buffer.set(buffer);channel.grains.buffer.set(buffer);channel.direction=direction;
+  }
+
   playAt(event, frame, time) {
     const voice = this.voices.get(event.id);
-    if (!voice || !voice.enabled || !this.scoreRunning) return false;
+    if (!voice || !voice.enabled || this.samplesMuted || !this.scoreRunning) return false;
     const c=voice.controls;
     const granular = c.grain || (c.pitchOn!==false && c.pitch !== 0);
     const player = granular ? voice.score.grains : voice.score.player;
-    const direction = Boolean(c.reverse);
-    if (voice.score.direction !== direction) {
-      // Copy before reversal: original and preview always retain the original buffer.
-      const source=voice.buffer;
-      const data=Tone.getContext().rawContext.createBuffer(source.numberOfChannels,source.length,source.sampleRate);
-      for(let i=0;i<source.numberOfChannels;i++) {
-        const channel=Float32Array.from(source.getChannelData(i));
-        if(direction) channel.reverse(); data.copyToChannel(channel,i);
-      }
-      voice.score.player.buffer.set(data); voice.score.grains.buffer.set(data); voice.score.direction=direction;
-    }
-    const window = sampleWindow(voice.duration, voice.controls, event.seconds);
-    if (window.sourceSeconds <= 0) return false;
+    this.prepareDirection(voice,voice.score);
+    const offset=Math.min(voice.duration*.8,Math.max(0,voice.duration*c.offset));
+    const window = sampleWindow(c.loop?voice.duration:voice.duration-offset,voice.controls,event.seconds);
+    if(window.sourceSeconds<=0)return false;
     player.playbackRate = voice.controls.rate;
     player.loop = voice.controls.loop;
     if (granular) { player.detune=(c.pitchOn===false?0:c.pitch)*100; player.grainSize=.14; }
     else { player.fadeIn=window.fade; player.fadeOut=window.fade; }
     voice.score.setMix(sampleMix(c, event, frame, voice.auto), time);
-    const offset=Math.min(voice.duration*.8,Math.max(0,voice.duration*c.offset));
-    const duration=Math.min(window.sourceSeconds, c.loop?window.sourceSeconds:Math.max(.001,voice.duration-offset));
+    const duration=window.sourceSeconds;
     player.start(time,offset,granular?duration/c.rate:duration);
-    const motif=traceMotif(event.part,event.seq,frame.live.pitch+(frame.profile.noteShift??0),event.seconds);
+    const motif=traceMotif(event.part,event.seq,frame.live.pitch+(frame.profile.noteShift??0),Math.min(event.seconds,window.audibleSeconds),HARMONY[frame.phraseIndex]?.notes);
+    // The user's actual sound stays in the foreground. Motifs are quiet
+    // supporting colours, never the main content of the recording.
     // The sample and original motif share this trace's own effect chain and
     // mute gate. No other trace is affected by its switch.
-    for(const n of motif)voice.score.theme.triggerAttackRelease(Tone.Frequency(n.midi,"midi").toFrequency(),n.duration,time+n.onset,n.velocity);
-    this.active.set(event.id, { event, until: time + Math.max(window.audibleSeconds,event.seconds) });
-    return true;
+    for(const n of motif)voice.score.theme.triggerAttackRelease(Tone.Frequency(n.midi,"midi").toFrequency(),n.duration,time+n.onset,n.velocity*.34);
+    const audibleSeconds=Math.max(window.audibleSeconds,...motif.map(n=>n.onset+n.duration));
+    this.active.set(event.id, { event, until: time + audibleSeconds });
+    return { audibleSeconds };
   }
 
   modulate(frame, time) {
@@ -214,7 +241,7 @@ export class SoundEngine {
     this.previewBus.gain.rampTo(0, 0.025);
     this.active.clear();
     for (const voice of this.voices.values()) {
-      voice.preview.player.stop();
+      voice.preview.player.stop();voice.preview.grains.stop();
       voice.score.player.stop(); voice.score.grains.stop(); voice.score.theme.releaseAll();
     }
   }
@@ -231,7 +258,7 @@ export class SoundEngine {
     this.masterPan.pan.rampTo(c.panOn===false?0:c.pan,.12); this.masterDelay.wet.rampTo(c.delayOn===false?0:c.delay,.12);
     this.masterReverb.wet.rampTo(c.reverbOn===false?0:c.reverb,.12); this.master.volume.rampTo(c.volume,.12);
   }
-  playing(id) { return this.voices.get(id)?.preview.player.state === "started"; }
+  playing(id) { const p=this.voices.get(id)?.preview;return p?.player.state==="started"||p?.grains.state==="started"; }
   traceLevel(id){
     const voice=this.voices.get(id);
     return voice?.enabled&&voice.score.meter&&!this.muted&&!this.samplesMuted&&this.scoreRunning?levelOf(voice.score.meter):-90;
@@ -251,7 +278,7 @@ export class SoundEngine {
 
   setMuted(value) {
     this.muted = Boolean(value);
-    this.master.mute = this.muted;
+    this.recordingGate.gain.rampTo(this.muted?0:1,.025);
   }
 
   muteSamples(value) {
@@ -284,6 +311,6 @@ export class SoundEngine {
     this.stop();
     this.loading.clear();
     for (const id of [...this.voices.keys()]) this.delete(id);
-    [this.scoreSpace, this.previewSpace, this.scoreBus, this.previewBus, this.sampleMeter, this.masterMeter, this.fft,this.input,this.masterDelay,this.masterReverb,this.masterPan,this.compressor,this.limiter, this.master,this.playbackGate].forEach((node) => node.dispose());
+    [this.scoreSpace, this.previewSpace, this.scoreBus, this.previewBus, this.sampleMeter, this.masterMeter, this.fft,this.input,this.masterDelay,this.masterReverb,this.masterPan,this.compressor,this.limiter, this.master,this.recordingGate,this.playbackGate].forEach((node) => node.dispose());
   }
 }

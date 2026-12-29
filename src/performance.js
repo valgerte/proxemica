@@ -30,12 +30,14 @@ export function generateProfile(seed, serial, density, varied) {
   }
   return {
     serial, shift, sampleSlots, rhythmDensity,
-    keys: rhythmDensity > 0.58 ? [0, slot(8, 12, 9)] : [0],
-    strings: rhythmDensity > 0.38 ? [slot(5, 12, 8)] : [],
-    breaths: rhythmDensity > 0.52 ? [slot(2, 7, 4), slot(11, 13, 12)] :
-      rhythmDensity > 0.31 ? [slot(3, 7, 5)] : [],
-    mineral: rhythmDensity > 0.42 ? [slot(3, 6, 3), slot(10, 14, 12)] :
-      [slot(6, 11, 8)],
+    keys: rhythmDensity > .67 ? [0,slot(3,5,4),slot(8,10,9),slot(12,14,13)] :
+      rhythmDensity > .32 ? [0,slot(7,11,8)] : [0],
+    strings: rhythmDensity > .55 ? [0,slot(6,10,8),slot(12,15,12)] : [0],
+    breaths: rhythmDensity > .61 ? [slot(2,5,3),slot(10,13,11)] :
+      rhythmDensity > .27 ? [slot(4,8,6)] : [],
+    mineral: rhythmDensity > .68 ? [0,slot(3,5,4),slot(7,9,8),slot(11,14,12)] :
+      rhythmDensity > .35 ? [slot(2,5,4),slot(9,13,12)] : [slot(6,10,8)],
+    motifVariant: varied ? int(rand,0,3) : 0,
     duration: varied ? 1.35 + rand() * 1.15 : 2.15,
     echo: varied ? 0.12 + rand() * 0.20 : 0.21,
     halo: varied ? 0.22 + rand() * 0.22 : 0.30,
@@ -88,11 +90,11 @@ export function createPerformance(phraseCount, random = Math.random, context = {
     }
     // The chosen rhythmic character persists until Random or the next held Auto value.
     const baseProfile = repeat && variation && !wasRandom && !resetPending ? variation.baseProfile : generateProfile(profileSeed, profileSerial, form.density, serial > 0);
-    const generatedProfile = shapeProfile(baseProfile,live.preset,length);
+    const generatedProfile = shapeProfile(baseProfile,live.preset,length,mod.amount);
     resetPending = false;
     const currentProfile = applyPatterns(generatedProfile, live.patterns);
     for(const field of ["keys","strings","breaths","mineral"]) currentProfile[field] = currentProfile[field].filter(step=>step<length);
-    currentProfile.noteShift = wasRandom || serial>0 ? [0,3,5,7,12][Math.floor(hashUnit(profileSeed, 92)*5)] : 0;
+    currentProfile.noteShift = 0; // variation changes contour, not the common tonal centre
 
     pendingSeed = null;
     lastHoldSlot = holdSlot;
@@ -116,7 +118,7 @@ export function createPerformance(phraseCount, random = Math.random, context = {
     setContext: conductor.setContext,
     setLiveSettings(value) {
       const next = normalizeLiveSettings(value);
-      if (!live.autoRhythm && next.autoRhythm) lastHoldSlot = -1;
+      if (!live.autoRhythm && next.autoRhythm) { lastHoldSlot=-1; }
       live = next;
       conductor.setContext({ density: live.density });
       modulation.setDepths(live.depths);
@@ -129,14 +131,15 @@ export function createPerformance(phraseCount, random = Math.random, context = {
       const boundary = onPulse && (phraseNumber < 0 || pulse >= cycleStart + length);
       if (boundary) { phraseNumber++; cycleStart = pulse; length = live.length; }
       const step = pulse - cycleStart;
-      const base = conductor.compute(position);
-      const mod = modulation.compute(position);
+      const formPosition=(phraseNumber+(position-cycleStart)/length)*PULSES_PER_PHRASE;
+      const mod = modulation.compute(formPosition);
+      const base = conductor.compute(position,mod.amount,formPosition);
       const form = {...base,density:clamp(base.density+mod.amount*(mod.drift-.5)*.24)};
       if (boundary || !variation) variation = next(form, mod, phraseNumber);
       else if(onPulse && variation.appliedPreset!==live.preset){
         // State switches are audible on the next step, while manual sequence
         // edits still respect the existing cycle-boundary contract.
-        const generatedProfile=shapeProfile(variation.baseProfile,live.preset,length);
+        const generatedProfile=shapeProfile(variation.baseProfile,live.preset,length,mod.amount);
         const profile=applyPatterns(generatedProfile,variation.manualPatterns);
         for(const field of ["keys","strings","breaths","mineral"])profile[field]=profile[field].filter(s=>s<length);
         variation={...variation,generatedProfile,profile:{...profile,noteShift:variation.profile.noteShift},appliedPreset:live.preset};
