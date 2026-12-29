@@ -238,6 +238,12 @@ def run(url, sample_file):
             assert page.evaluate("document.querySelector('#dock').scrollWidth <= document.querySelector('#dock').clientWidth+2")
             expect(page.locator("#record")).to_be_visible()
             expect(page.locator("#scope")).to_be_visible()
+            assert page.locator("#voiceControls").evaluate("e => e.getBoundingClientRect().width >= e.parentElement.clientWidth - 24")
+            assert page.locator("#theme").evaluate("""e => {const cs=getComputedStyle(e);
+              const measure=document.createElement('span');measure.textContent=e.options[e.selectedIndex].text;
+              measure.style.cssText='position:absolute;visibility:hidden;white-space:nowrap;font:'+cs.font;
+              document.body.append(measure);const fits=measure.getBoundingClientRect().width <= e.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight)-5;
+              measure.remove();return fits;}""")
             # The compact native selector must have room for the visible option.
             assert page.locator("#scope").evaluate("""e => {const cs=getComputedStyle(e);
               const measure=document.createElement('span');measure.textContent=e.options[e.selectedIndex].text;

@@ -184,7 +184,8 @@ dialog audio{width:100%;margin-bottom:16px}
   .transport-main{grid-template-columns:32px minmax(44px,1fr) 82px;gap:5px;min-height:34px}
   #playAll{width:32px;height:32px}
   #position,.tempo-control,.tempo-control output{font-size:9px}
-  .voice-section{display:flex;gap:5px}
+  .voice-section{display:flex;align-items:stretch;gap:5px}
+  #voiceControls{width:100%}
   .voice-button{font-size:10px;min-height:32px;padding:2px 1px}
   .voice-button meter{height:3px}
   .effect-section{display:flex;flex-direction:column;gap:4px}
@@ -200,6 +201,6 @@ dialog audio{width:100%;margin-bottom:16px}
   #effectsPanel .effect button{font-size:9px;white-space:normal;line-height:1.05;min-height:22px}
   #notice{top:125px;right:10px}
 }
-@media(max-width:390px){.entered .brand{font-size:15px}.top-tools{margin-left:112px}.theme-control select{min-width:132px;max-width:145px;font-size:11px}.navigation{gap:2px}.transport-main{grid-template-columns:30px minmax(40px,1fr) 81px}.capture button{font-size:10px}#effectsPanel .effect button{font-size:9px}}
-@media(max-width:365px){.effect-actions{grid-template-columns:minmax(95px,1fr) auto;gap:3px}.effect-actions button{font-size:10px;padding:4px}.entered .brand{font-size:13px}.top-tools{margin-left:100px}.theme-control select{min-width:120px;max-width:130px}.navigation button{font-size:9px}}
+@media(max-width:390px){.entered .brand{font-size:15px}.top-tools{margin-left:112px}.theme-control select{min-width:160px;max-width:185px;font-size:11px}.navigation{gap:2px}.transport-main{grid-template-columns:30px minmax(40px,1fr) 81px}.capture button{font-size:10px}#effectsPanel .effect button{font-size:9px}}
+@media(max-width:365px){.effect-actions{grid-template-columns:minmax(95px,1fr) auto;gap:3px}.effect-actions button{font-size:10px;padding:4px}.entered .brand{font-size:13px}.top-tools{margin-left:100px}.theme-control select{min-width:145px;max-width:170px}.navigation button{font-size:9px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
