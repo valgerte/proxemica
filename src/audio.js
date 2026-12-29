@@ -6,13 +6,15 @@ import { levelOf } from "./mixer.js";
 class SampleChannel {
   constructor(buffer, output, space, controls) {
     this.player = new Tone.Player(buffer);
-    this.filter = new Tone.Filter(controls.filter, "lowpass");
+    this.filter = new Tone.Filter({frequency:controls.filter,type:"lowpass",Q:controls.resonance??.7});
     this.delay = new Tone.FeedbackDelay(0.45, 0.25);
     this.dry = new Tone.Gain(1 - controls.reverb).connect(output);
     this.space = new Tone.Gain(controls.reverb).connect(space);
     this.pan = new Tone.Panner(controls.pan);
     this.volume = new Tone.Volume(controls.volume);
     this.player.chain(this.filter, this.delay, this.pan, this.volume);
+    this.grains = new Tone.GrainPlayer({url:buffer,grainSize:.16,overlap:.04}).connect(this.filter);
+    this.theme = new Tone.Synth({oscillator:{type:"sine"},volume:-19,envelope:{attack:.06,decay:.35,sustain:.12,release:.7}}).connect(this.filter);
     this.volume.fan(this.dry, this.space);
     this.player.playbackRate = controls.rate;
     this.player.loop = controls.loop;
@@ -20,6 +22,7 @@ class SampleChannel {
   }
   setMix(c, time = Tone.now()) {
     this.filter.frequency.setTargetAtTime(c.filter, time, 0.09);
+    this.filter.Q.setTargetAtTime(c.resonance??.7,time,.12);
     this.delay.wet.setTargetAtTime(c.delay, time, 0.12);
     this.dry.gain.setTargetAtTime(1 - c.reverb, time, 0.12);
     this.space.gain.setTargetAtTime(c.reverb, time, 0.12);
@@ -27,7 +30,7 @@ class SampleChannel {
     this.volume.volume.setTargetAtTime(c.volume, time, 0.09);
   }
   dispose() {
-    [this.player, this.filter, this.delay, this.pan, this.volume, this.dry, this.space].forEach((node) => node.dispose());
+    [this.theme, this.grains, this.player, this.filter, this.delay, this.pan, this.volume, this.dry, this.space].forEach((node) => node.dispose());
   }
 }
 
@@ -38,8 +41,14 @@ export class SoundEngine {
     this.epoch = 0;
     this.master = new Tone.Volume(-5).toDestination();
     this.limiter = new Tone.Limiter(-2).connect(this.master);
-    this.scoreBus = new Tone.Gain(0).connect(this.limiter);
-    this.previewBus = new Tone.Gain(0).connect(this.limiter);
+    this.compressor = new Tone.Compressor({threshold:-14,ratio:2,attack:.02,release:.25}).connect(this.limiter);
+    this.masterPan = new Tone.Panner(0).connect(this.compressor);
+    this.masterReverb = new Tone.Freeverb({roomSize:.75,dampening:2800,wet:0}).connect(this.masterPan);
+    this.masterDelay = new Tone.FeedbackDelay({delayTime:.45,feedback:.22,wet:0}).connect(this.masterReverb);
+    this.input = new Tone.Filter({frequency:18000,type:"lowpass",Q:.7}).connect(this.masterDelay);
+    this.fft = new Tone.FFT(256); this.master.connect(this.fft);
+    this.scoreBus = new Tone.Gain(0).connect(this.input);
+    this.previewBus = new Tone.Gain(0).connect(this.input);
     // Two shared reverbs, with independent per-take send levels. The effect
     // tails remain isolated between preview and score, while CPU use does
     // not grow by a full stereo reverb for every recording.
@@ -93,7 +102,9 @@ export class SoundEngine {
       preview.dispose();
       throw error;
     }
-    const voice = { preview, score, duration: buffer.duration, controls };
+    const voice = { preview, score, duration: buffer.duration, controls, buffer, enabled: token.sample.enabled !== false, auto: Boolean(token.sample.auto) };
+    score.theme.oscillator.type = ["sine","triangle","sine","triangle","sine","triangle"][token.sample.part] ?? "sine";
+    score.theme.envelope.attack = .035 + token.sample.part*.025;
     this.voices.set(id, voice);
     this.update(token.sample);
     return buffer.duration;
@@ -107,6 +118,7 @@ export class SoundEngine {
     const voice = this.voices.get(sample.id);
     if (!voice) return;
     const c = voice.controls = { ...sample.controls };
+    voice.auto=Boolean(sample.auto); voice.enabled=sample.enabled!==false;
     const player = voice.preview.player;
     player.playbackRate = c.rate;
     player.loop = c.loop;
@@ -146,16 +158,34 @@ export class SoundEngine {
 
   playAt(event, frame, time) {
     const voice = this.voices.get(event.id);
-    if (!voice || !this.scoreRunning) return false;
-    const player = voice.score.player;
+    if (!voice || !voice.enabled || !this.scoreRunning) return false;
+    const c=voice.controls;
+    const granular = c.grain || c.pitch !== 0;
+    const player = granular ? voice.score.grains : voice.score.player;
+    const direction = Boolean(c.reverse);
+    if (voice.score.direction !== direction) {
+      // Copy before reversal: original and preview always retain the original buffer.
+      const source=voice.buffer;
+      const data=Tone.getContext().rawContext.createBuffer(source.numberOfChannels,source.length,source.sampleRate);
+      for(let i=0;i<source.numberOfChannels;i++) {
+        const channel=Float32Array.from(source.getChannelData(i));
+        if(direction) channel.reverse(); data.copyToChannel(channel,i);
+      }
+      voice.score.player.buffer.set(data); voice.score.grains.buffer.set(data); voice.score.direction=direction;
+    }
     const window = sampleWindow(voice.duration, voice.controls, event.seconds);
     if (window.sourceSeconds <= 0) return false;
     player.playbackRate = voice.controls.rate;
     player.loop = voice.controls.loop;
-    player.fadeIn = window.fade;
-    player.fadeOut = window.fade;
-    voice.score.setMix(sampleMix(voice.controls, event, frame), time);
-    player.start(time, 0, window.sourceSeconds);
+    if (granular) { player.detune=c.pitch*100; player.grainSize=.14; }
+    else { player.fadeIn=window.fade; player.fadeOut=window.fade; }
+    voice.score.setMix(sampleMix(c, event, frame, voice.auto), time);
+    const offset=Math.min(voice.duration*.8,Math.max(0,voice.duration*c.offset));
+    const duration=Math.min(window.sourceSeconds, c.loop?window.sourceSeconds:Math.max(.001,voice.duration-offset));
+    player.start(time,offset,granular?duration/c.rate:duration);
+    const themeNotes=["C4","E4","G4","A4","D4","F4"];
+    const note=Tone.Frequency(themeNotes[event.part]).transpose((event.seq?.note??0)+(event.seq?.octave??0)*12).toFrequency();
+    voice.score.theme.triggerAttackRelease(note, Math.min(.55,event.seconds),time,.28);
     this.active.set(event.id, { event, until: time + window.audibleSeconds });
     return true;
   }
@@ -167,7 +197,7 @@ export class SoundEngine {
         this.active.delete(id);
         continue;
       }
-      voice.score.setMix(sampleMix(voice.controls, active.event, frame), time);
+      voice.score.setMix(sampleMix(voice.controls, active.event, frame, voice.auto), time);
     }
   }
 
@@ -179,10 +209,21 @@ export class SoundEngine {
     this.active.clear();
     for (const voice of this.voices.values()) {
       voice.preview.player.stop();
-      voice.score.player.stop();
+      voice.score.player.stop(); voice.score.grains.stop(); voice.score.theme.triggerRelease();
     }
   }
 
+  setTraceEnabled(id,value) {
+    const voice=this.voices.get(id); if(!voice)return;
+    voice.enabled=Boolean(value);
+    if(!value){voice.score.player.stop();voice.score.grains.stop();voice.score.theme.triggerRelease();this.active.delete(id);}
+  }
+  setMaster(c) {
+    if(!c) return;
+    this.input.frequency.rampTo(c.filter,.12); this.input.Q.rampTo(c.resonance,.12);
+    this.masterPan.pan.rampTo(c.pan,.12); this.masterDelay.wet.rampTo(c.delay,.12);
+    this.masterReverb.wet.rampTo(c.reverb,.12); this.master.volume.rampTo(c.volume,.12);
+  }
   playing(id) { return this.voices.get(id)?.preview.player.state === "started"; }
 
   delete(id) {
@@ -224,6 +265,6 @@ export class SoundEngine {
     this.stop();
     this.loading.clear();
     for (const id of [...this.voices.keys()]) this.delete(id);
-    [this.scoreSpace, this.previewSpace, this.scoreBus, this.previewBus, this.sampleMeter, this.masterMeter, this.limiter, this.master].forEach((node) => node.dispose());
+    [this.scoreSpace, this.previewSpace, this.scoreBus, this.previewBus, this.sampleMeter, this.masterMeter, this.fft,this.input,this.masterDelay,this.masterReverb,this.masterPan,this.compressor,this.limiter, this.master].forEach((node) => node.dispose());
   }
 }

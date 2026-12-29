@@ -5,8 +5,8 @@ export const MAX_MANUAL_STEPS = 8;
 export const VOICE_IDS = ["keys", "string", "breath", "mineral"];
 export const TRACK_IDS = [...VOICE_IDS, "samples"];
 export const TRACK_LABELS = {
-  keys: "клавиши", string: "струна", breath: "дыхание",
-  mineral: "минералы", samples: "записи",
+  keys: "кристалл", string: "резонанс", breath: "воздух",
+  mineral: "импульс", samples: "память",
 };
 export const PROFILE_FIELDS = { keys: "keys", string: "strings", breath: "breaths", mineral: "mineral" };
 const bounded = (value, min, max, fallback) =>
@@ -21,6 +21,13 @@ export function normalizeLiveSettings(value = {}) {
   const clean = value && typeof value === "object" ? value : {};
   return {
     density: bounded(clean.density, 0, 1, 0.5),
+    bpm: bounded(clean.bpm, 48, 120, 66),
+    length: [8,12,16].includes(clean.length) ? clean.length : 16,
+    preset: ["silence","refraction","breathing","echoes","crystallization"].includes(clean.preset) ? clean.preset : "breathing",
+    pitch: Math.round(bounded(clean.pitch,-12,12,0)),
+    duration: bounded(clean.duration,0.2,1.8,1),
+    probability: bounded(clean.probability,0,1,1),
+    master: Object.fromEntries(Object.entries({volume:[-24,0,-4],pan:[-1,1,0],filter:[300,18000,18000],resonance:[0.2,8,0.7],delay:[0,0.5,0],reverb:[0,0.65,0]}).map(([k,[lo,hi,def]])=>[k,bounded(clean.master?.[k],lo,hi,def)])),
     depths: Object.fromEntries(["pan", "filter", "drift"].map((id) =>
       [id, bounded(clean.depths?.[id], 0, 1, 1)])),
     autoRhythm: typeof clean.autoRhythm === "boolean" ? clean.autoRhythm : false,

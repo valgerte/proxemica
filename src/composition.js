@@ -1,5 +1,5 @@
 import * as Tone from "tone";
-import accentUrl from "./sounds/mineral-accents.mp3?url";
+
 import {
   createPerformance,
   PULSE_SECONDS,
@@ -32,7 +32,7 @@ export function createMineralLayer(output) {
     .connect(bed)
     .start();
   const pan = new Tone.Panner(0.13).connect(output);
-  const accents = new Tone.Player({ url: accentUrl, volume: -8 }).connect(pan);
+
   const modes = [0, -12, -22].map((volume, i) =>
     new Tone.Synth({
       oscillator: { type: "sine" },
@@ -57,21 +57,15 @@ export function createMineralLayer(output) {
   }).connect(stone);
   return {
     hit(time, note, velocity, accent) {
-      if (accent && accents.loaded) {
-        accents.start(time, 0, 0.9);
-      } else {
-        const hz = Tone.Frequency(note).toFrequency();
-        modes.forEach((voice, i) =>
-          voice.triggerAttackRelease(hz * [1, 1.54, 2.37][i], 0.22, time, velocity),
-        );
-      }
+      const hz = Tone.Frequency(note).toFrequency();
+      modes.forEach((voice, i) => voice.triggerAttackRelease(hz * [1, 1.54, 2.37][i], 0.22, time, velocity));
       grain.triggerAttackRelease(0.012, time + 0.067, velocity * 0.7);
     },
     setColor(frequency, time) {
       bed.frequency.setTargetAtTime(frequency, time, 0.18);
     },
     dispose() {
-      [accents, air, bed, ...modes, grain, stone, pan].forEach((node) =>
+      [air, bed, ...modes, grain, stone, pan].forEach((node) =>
         node.dispose(),
       );
     },
@@ -81,7 +75,7 @@ export function createMineralLayer(output) {
 export function createComposition(
   output,
   { onSampleStep, onSampleModulation, onVariation, getSamples = () => [],
-    auto = false, autoRandom = false, randomPending = false, exterior = false, parts = 0, live, random = Math.random } = {},
+    auto = false, autoRandom = false, randomPending = false, repeat = false, exterior = false, parts = 0, live, random = Math.random } = {},
 ) {
   const mix = new Tone.Volume(-8).connect(output);
   const echo = new Tone.FeedbackDelay({ delayTime: 0.81, feedback: 0.27, wet: 1 });
@@ -101,6 +95,7 @@ export function createComposition(
     volume: -4,
   }).connect(pianoFilter);
   const stringFilter = new Tone.Filter(1650, "lowpass").connect(channels.string.input);
+  const pad = new Tone.PolySynth(Tone.Synth,{oscillator:{type:"sine"},volume:-22,envelope:{attack:.6,decay:1,sustain:.35,release:2}}).connect(stringFilter);
   const guqin = new Tone.PluckSynth({
     attackNoise: 0.55, dampening: 2050, resonance: 0.83, release: 0.9, volume: -8,
   }).connect(stringFilter);
@@ -118,9 +113,9 @@ export function createComposition(
   }).connect(breathFilter);
   const mineral = createMineralLayer(channels.mineral.input);
   const transport = Tone.getTransport();
-  transport.bpm.value = 60 / PULSE_SECONDS;
+  transport.bpm.value = live?.bpm ?? 66;
   transport.position = 0;
-  const performance = createPerformance(phrases.length, random, { auto, autoRandom, randomPending, exterior, parts, live });
+  const performance = createPerformance(phrases.length, random, { auto, autoRandom, randomPending, repeat, exterior, parts, live });
   let tick = 0;
   let playing = true;
   let plan = [];
@@ -136,7 +131,7 @@ export function createComposition(
     const space = clamp(profile.halo + form.space * 0.18 + mod.spaceOffset, 0.10, 0.62);
     const set = (id, p, sendFactor) => channels[id].set({
       pan: clamp(p * spread + pan * (id === "string" ? -1 : 1), -0.85, 0.85),
-      volume: clamp(form.levels[id] + frame.live.trims[id], -60, 0),
+      volume: clamp(form.levels[id] + frame.live.trims[id] + frame.mod.amount*(frame.mod.drift-.5)*4, -60, 0),
       echo: echo * sendFactor, halo: space * sendFactor,
     }, time);
     set("keys", -0.28, 0.82);
@@ -158,36 +153,41 @@ export function createComposition(
     if (!playing) return;
     const frame = performance.tick(tick++);
     if (frame.boundary) {
-      plan = planSamples(getSamples(), frame.phraseNumber, frame.profile, frame.form);
+      plan = planSamples(getSamples(), frame.phraseNumber, frame.profile, frame.form, frame.length, 30/frame.live.bpm);
       if (frame.randomSource === "manual") onVariation?.(frame);
     }
     const targets = move(frame, time);
     const [keys, string, first, answer] = phrases[frame.phraseIndex];
     if (frame.onPulse) {
       const { step, profile, form } = frame;
-      const velocity = 0.35 + form.energy * 0.19;
-      if (profile.keys.includes(step)) {
+      const stepSeconds=30/frame.live.bpm;
+      const velocity = (0.35 + form.energy * 0.19)*profile.velocity;
+      const shift=frame.live.pitch+(profile.noteShift??0);
+      const note=n=>Tone.Frequency(n).transpose(shift).toFrequency();
+      const permit=()=>frame.live.probability>=1 || random()<frame.live.probability;
+      if (profile.keys.includes(step) && permit()) {
         const notes = step === 0 ? [keys[0], keys[2]] : [keys[1]];
-        const nextStep = profile.keys.find((s) => s > step) ?? PULSES_PER_PHRASE;
-        const duration = Math.min(1.85, (nextStep - step) * PULSE_SECONDS - 0.18);
-        notes.forEach((note, i) => piano.triggerAttackRelease(note, duration, time + i * 0.14, velocity * (i ? 0.8 : 1)));
+        const nextStep = profile.keys.find((s) => s > step) ?? frame.length;
+        const duration = Math.min(1.85, (nextStep - step) * stepSeconds * frame.live.duration - 0.08);
+        notes.forEach((note, i) => piano.triggerAttackRelease(Tone.Frequency(note).transpose(shift).toFrequency(), Math.max(.03,duration), time + i * 0.08, velocity * (i ? 0.8 : 1)));
         events.keys += notes.length;
       }
-      if (profile.strings.includes(step)) {
-        const nextStep = profile.strings.find((s) => s > step) ?? PULSES_PER_PHRASE;
-        const duration = Math.min(1.05, (nextStep - step) * PULSE_SECONDS - 0.08);
-        guqin.triggerAttackRelease(string, duration, time, velocity);
+      if (step===0) pad.triggerAttackRelease([note(keys[0]),note(keys[1])],Math.max(.5,frame.length*stepSeconds*.6),time,.4);
+      if (profile.strings.includes(step) && permit()) {
+        const nextStep = profile.strings.find((s) => s > step) ?? frame.length;
+        const duration = Math.min(1.05, (nextStep - step) * stepSeconds * frame.live.duration - 0.04);
+        guqin.triggerAttackRelease(note(string), Math.max(.03,duration), time, velocity);
         events.string++;
       }
-      if (profile.breaths.includes(step)) {
-        const nextStep = profile.breaths.find((s) => s > step) ?? PULSES_PER_PHRASE;
-        const duration = Math.min(profile.duration, (nextStep - step) * PULSE_SECONDS - 0.08);
-        flute.triggerAttackRelease(step === profile.breaths[0] ? first : answer, duration, time, velocity);
-        breath.triggerAttackRelease(duration, time, velocity);
+      if (profile.breaths.includes(step) && permit()) {
+        const nextStep = profile.breaths.find((s) => s > step) ?? frame.length;
+        const duration = Math.min(profile.duration, (nextStep - step) * stepSeconds * frame.live.duration - 0.04);
+        flute.triggerAttackRelease(note(step === profile.breaths[0] ? first : answer), Math.max(.03,duration), time, velocity);
+        breath.triggerAttackRelease(Math.max(.03,duration), time, velocity);
         events.breath++;
       }
-      if (profile.mineral.includes(step)) {
-        mineral.hit(time, keys[2], velocity, frame.phraseNumber % 4 === 2 && step === profile.mineral[0]);
+      if (profile.mineral.includes(step) && permit()) {
+        mineral.hit(time, note(keys[2]), velocity, frame.phraseNumber % 4 === 2 && step === profile.mineral[0]);
         events.mineral++;
       }
       for (const sample of plan.filter((item) => item.step === step)) {
@@ -196,7 +196,7 @@ export function createComposition(
     }
     frames.push({ ...frame, time, targets, plan, events: { ...events } });
     if (frames.length > 40) frames.shift();
-  }, CONTROL_SECONDS, 0.15);
+  }, "16i", "16i");
 
   transport.start("+0.06");
   return {
@@ -204,7 +204,9 @@ export function createComposition(
     setAuto: (value) => performance.setAuto(value),
     setAutoRandom: (value) => performance.setAutoRandom(value),
     setContext: (context) => performance.setContext(context),
-    setLiveSettings: (settings) => performance.setLiveSettings(settings),
+    setLiveSettings: (settings) => { performance.setLiveSettings(settings); transport.bpm.rampTo(settings.bpm,.15); },
+    setRepeat: value=>performance.setRepeat(value),
+    resetVariation: ()=>performance.resetVariation(),
     mute: (id, value) => channels[id]?.mute(value),
     snapshot() {
       const now = Tone.immediate();
@@ -222,7 +224,7 @@ export function createComposition(
       transport.position = 0;
       frames = [];
       mineral.dispose();
-      [piano, pianoFilter, guqin, stringFilter, flute, fluteFilter, breath, breathFilter,
+      [piano, pianoFilter, pad, guqin, stringFilter, flute, fluteFilter, breath, breathFilter,
         echo, reflected, halo, mix].forEach((node) => node.dispose());
       Object.values(channels).forEach((channel) => channel.dispose());
     },

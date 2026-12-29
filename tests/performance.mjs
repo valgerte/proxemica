@@ -105,17 +105,17 @@ for(let i=1;i<150;i++) mod.compute(i/6);
 mod.setAuto(false);
 assert.ok(mod.compute(25).amount>0 && mod.compute(25).amount<1);
 
-const records=Array.from({length:20},(_,i)=>({id:String(i),part:i%9,controls:defaults()}));
+const records=Array.from({length:6},(_,i)=>({id:String(i),part:i%6,controls:defaults()}));
 const visited=new Set();
 for(let phrase=0;phrase<120;phrase++){
   const density=phrase%13/12;
   const profile=generateProfile(123,phrase,density,true);
-  const slots=Array.from({length:9},(_,i)=>sampleStep(i, profile));
-  assert.equal(new Set(slots).size,9);
+  const slots=Array.from({length:6},(_,i)=>sampleStep(i, profile));
+  assert.equal(new Set(slots).size,6);
   assert.ok(slots.every(s=>s>=0 && s<16));
   const plan=planSamples(records,phrase,profile,{density});
   assert.equal(new Set(plan.map(e=>e.step)).size,plan.length);
-  assert.equal(plan.filter(e=>!e.repeat).length,9);
+  assert.equal(plan.filter(e=>!e.repeat).length,6);
   for(const event of plan){
     visited.add(event.id);
     assert.ok(event.seconds>0&&event.seconds<=2.4);
@@ -126,9 +126,9 @@ for(let phrase=0;phrase<120;phrase++){
     assert.ok(value.volume<=0&&value.pan>=-1&&value.pan<=1&&value.filter>=100&&value.filter<=18000);
   }
 }
-assert.equal(visited.size,20,"Every take over nine parts is eventually selected");
+assert.equal(visited.size,6,"Every take over six parts is eventually selected");
 assert.deepEqual(planSamples([],0,altered.profile,altered.form),[]);
-assert.equal(sampleStep(9,altered.profile),-1);
+assert.equal(sampleStep(6,altered.profile),-1);
 for(const rate of [0.25,0.5,1,2]){
   for(const loop of [true,false]){
     for(const duration of [0.08,1.3,100]){
@@ -141,7 +141,7 @@ for(const rate of [0.25,0.5,1,2]){
 }
 assert.equal(sampleWindow(0,{rate:1,loop:true,fade:.1}).sourceSeconds,0);
 assert.equal(assignPart([]),0);
-assert.equal(assignPart(records.slice(0,9)),0);
+assert.equal(assignPart(records.slice(0,6)),-1);
 assert.equal(assignPart(records.slice(0,5)),5);
 assert.equal(normalizeControls({rate:50,volume:-100,loop:false}).rate,2);
 assert.equal(normalizeControls({rate:NaN}).rate,1);
@@ -153,4 +153,4 @@ assert.equal(restored.length,1);
 assert.equal(restored[0].part,0);
 assert.equal(restored[0].controls.pan,1);
 assert.notEqual(restored[0].label," ");
-console.log("PASS: 4-phase conductor, 8-phrase form, live distance/density, quantized Random, independent Random draws, scheduled Auto and optional deterministic Sample & Hold, 120 sample plans, 20 takes, bounds and restore");
+console.log("PASS: 4-phase conductor, 8-phrase form, live distance/density, quantized Random, independent Random draws, scheduled Auto and optional deterministic Sample & Hold, 120 sample plans, six traces, bounds and restore");

@@ -31,9 +31,6 @@ export default function App() {
             <br />
             СИНТЕЗАТОР ДНЯ
           </span>
-          <nav>
-            <button id="help">О работе</button>
-          </nav>
         </header>
         <section className="intro" id="intro">
           <button id="enter" disabled>коснуться тишины</button>
@@ -41,7 +38,7 @@ export default function App() {
         <aside id="library" className="panel hidden">
           <div className="panel-head">
             <span className="eyebrow">СЛЕДЫ</span>
-            <span id="count">00</span>
+            <span id="count">0/6</span>
           </div>
           <div id="samples"></div>
           <p id="empty">здесь появятся твои записи.</p>
@@ -66,33 +63,33 @@ export default function App() {
         </div>
         <footer id="dock" className="hidden">
           <div className="transport">
-            <button id="playAll" aria-label="Воспроизвести все слои">
+            <button id="playAll" aria-label="Воспроизвести">
               <span className="play-icon" aria-hidden="true" />
             </button>
-            <button id="stopAll" aria-label="Остановить все слои">
-              ■
-            </button>
-            <button id="randomScore" type="button" title="Новая вариация с начала следующей секвенции (R)" aria-label="Случайная вариация">
-              рандом
+            <button id="randomScore" type="button" title="Новая вариация со следующего цикла (V)" aria-label="Случайная вариация">
+              случайно
             </button>
             <button id="autoScore" type="button" aria-pressed="false" title="Автоматизация параметров по времени (A)">
               авто
             </button>
             <button id="openPerformance" type="button" aria-expanded="false" aria-controls="performancePanel" title="Исполнение (S)">исполнение</button>
-            <button id="openLibrary">Следы</button>
+            <button id="openLibrary">Следы 0/6</button>
+            <select id="scope" aria-label="Область управления"><option value="global">Вся композиция</option><option value="local">Выбранный след</option></select>
+            <button id="repeat" aria-pressed="false">Повтор</button>
+            <button id="resetScope">Сбросить</button>
+            <span id="position" aria-live="off">Такт 1 · шаг 1</span>
           </div>
           <div className="capture">
             <button id="record" className="primary">
               <b className="record-dot"></b>
-              <span>Оставить звук</span>
+              <span>Принести звук</span>
             </button>
-            <button id="import">Принести звук</button>
+            <button id="import">Импорт</button>
             <input id="file" type="file" accept="audio/*" hidden />
           </div>
           <button id="view">Отдалиться</button>
         </footer>
         <aside id="performancePanel" className="panel hidden" aria-label="Управление исполнением"></aside>
-        <aside id="debugPanel" className="panel hidden" aria-label="Отладчик аудиодвижка"></aside>
         <div id="notice" role="status" aria-live="polite"></div>
         <dialog id="captureDialog">
           <h2>След</h2>
@@ -110,23 +107,7 @@ export default function App() {
             </button>
           </div>
         </dialog>
-        <dialog id="helpDialog">
-          <button id="closeHelp" className="close">
-            ×
-          </button>
-          <span className="eyebrow">ПРОКСЕМИКА</span>
-          <h2>Проксемика</h2>
-          <p>запусти музыку. каждый сохранённый звук открывает новую часть пространства.</p>
-          <p>запиши или импортируй звук. он войдёт в общую секвенцию. в следах можно прослушать запись отдельно.</p>
-          <p>рандом (R) создаёт одну вариацию. авто (A) плавно меняет панораму, фильтры и пространство. включи авто и нажми рандом, чтобы новая вариация появлялась каждые 16 шагов. повторное нажатие рандом выключает этот режим. приближение и отдаление влияют на глубину звука. исполнение (S) открывает редактируемый секвенсор, плотность, модуляторы и микшер. клавиши 1–5 включают и выключают слои. D открывает отладчик. выбери запись или часть пространства, чтобы настроить эффекты.</p>
-          <a
-            href={import.meta.env.BASE_URL + "references/storyboard.png"}
-            target="_blank"
-            rel="noreferrer"
-          >
-            Посмотреть художественный покадр ↗
-          </a>
-        </dialog>
+
       </div>
     </>
   );
