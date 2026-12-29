@@ -11,7 +11,7 @@ import { World, PARTS } from "./scene.js";
 import { SoundEngine } from "./audio.js";
 import { createComposition } from "./composition.js";
 import { createCapture } from "./capture.js";
-import { assignPart, restoreSamples, normalizeSequence, randomizeTrace, defaults } from "./sample-data.js";
+import { assignPart, restoreSamples, normalizeSequence, defaults } from "./sample-data.js";
 import * as db from "./store.js";
 import { MAX_TRACES, createSession } from "./session.js";
 
@@ -47,7 +47,7 @@ const traceRoot = createRoot($("traceControls"));
 let world;
 let hoveredTrace = null, recordingState = "idle";
 let lastFrame = null;
-let leaving = false;
+let leaving = false, booted = false, introTimer = 0;
 const effectsRoot = createRoot($("effects"));
 const notify = (text) => {
   $("notice").textContent = text;
@@ -86,19 +86,16 @@ function syncTransport() {
   $("playAll").setAttribute("aria-pressed", String(running));
   $("playAll").setAttribute("aria-label", running ? "Остановить" : "Воспроизвести");
   $("playAll").disabled = starting;
-  $("randomScore").toggleAttribute("data-pending", scope === "global" && globalPending);
-  $("randomScore").disabled = scope === "local" && !selected;
-  $("autoScore").disabled = scope === "local" && !selected;
-  const autoOn=scope==="local"?Boolean(selected?.auto):globalAuto;
-  $("autoScore").setAttribute("aria-pressed",String(autoOn));
-  $("autoScore").textContent=autoOn?"Авто · вкл":"Авто";
-  $("autoScore").title=autoOn?"Выключить автоматическое изменение звука (A)":"Включить автоматическое изменение звука (A)";
-  $("randomScore").title=scope==="local"?"Одна новая вариация следа (V)":"Одна новая вариация со следующего цикла (V)";
+  $("randomScore").toggleAttribute("data-pending",globalPending);
+  $("autoScore").setAttribute("aria-pressed",String(globalAuto));
+  $("autoScore").textContent=globalAuto?"авто · вкл":"авто";
+  $("autoScore").title=globalAuto?"выключить автоматическое развитие всей музыки (A)":"включить автоматическое развитие всей музыки (A)";
+  $("randomScore").title="одна новая вариация всей музыки со следующего цикла (V)";
   const chooser=$("scope");
   const parts=samples.map(s=>s.part).sort((a,b)=>a-b);
   const choices=parts.join(",");
   if(chooser.dataset.parts!==choices){
-    chooser.replaceChildren(new Option("Вся музыка","global"),...parts.map(part=>new Option("След "+String(part+1).padStart(2,"0"),"trace-"+part)));
+    chooser.replaceChildren(new Option("вся музыка","global"),...parts.map(part=>new Option("след "+String(part+1).padStart(2,"0"),"trace-"+part)));
     chooser.dataset.parts=choices;
   }
   chooser.value = scope==="local"&&selected?"trace-"+selected.part:"global";
@@ -147,6 +144,7 @@ async function play() {
   starting = true;
   syncTransport();
   try {
+    engine ??= new SoundEngine();
     await engine.ready();
     if (request !== playbackRequest) return;
     engine.setSamplesTrim(liveSettings.trims.samples);
@@ -170,7 +168,7 @@ async function play() {
     });
   } catch (error) {
     if (request !== playbackRequest) return;
-    engine.stop();
+    engine?.stop();
     composition?.stop();
     composition = undefined;
     console.error("audio start failed", error);
@@ -196,45 +194,36 @@ function stopScore(check = true) {
   if (check && samples.length) void checkSession();
 }
 
-$("enter").onclick = async () => {
-  if (entered || expiring || leaving) return;
-  $("enter").disabled = true;
-  try {
-    engine ??= new SoundEngine();
-    await engine.ready();
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    stream.getTracks().forEach(track => track.stop());
-    if (session.expired) { await checkSession({force:true}); session.restart(); }
-    else session.touch();
-    entered = true; $("app").classList.add("entered");
-    $("intro").classList.add("hidden"); $("dock").classList.remove("hidden"); $("topTools").classList.remove("hidden");
-    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) await new Promise(resolve=>setTimeout(resolve,560));
-    if(leaving||!entered)return;
-    initWorld(); syncScene();
-    await play();
-  } catch { notify("Нужен доступ к микрофону. Нажми ещё раз, чтобы повторить."); }
-  finally { $("enter").disabled = entered; }
+function enterInstrument(gesture=false) {
+  if (!booted || entered || expiring || leaving) return;
+  clearTimeout(introTimer);
+  try { engine ??= new SoundEngine(); } catch(error) {
+    notify("аудиодвижок недоступен"); console.error(error);
+  }
+  entered = true;
+  if(session.expired&&!samples.length)session.restart();
+  if(gesture)touch();
+  $("app").classList.add("entered");
+  document.querySelector(".brand").setAttribute("aria-label","проксемика: завершить исполнение");
+  $("dock").classList.remove("hidden"); $("topTools").classList.remove("hidden");
+  initWorld(); syncScene(); render();
+  // Visual loading never depends on microphone permission or audio autoplay.
+  // Only resume a suspended AudioContext from the ordinary play gesture.
+  if(engine&&(gesture||engine.canAutoplay())) void play();
+}
+document.querySelector(".brand").onclick = event => {
+  if(event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+  event.preventDefault();
+  if(entered){$("finish").click();}else enterInstrument(true);
 };
 function queueRandom() {
-  if (scope === "local") {
-    if (!selected) return;
-    Object.assign(selected, randomizeTrace(selected)); engine.update(selected); persist(selected); select(selected);
-    notify("Вариация выбранного следа");
-  } else {
-    globalPending = true; composition?.randomize();
-    notify(composition ? "Вариация со следующего цикла" : "Вариация при запуске");
-  }
+  globalPending = true; composition?.randomize();
+  notify(composition ? "вариация всей музыки со следующего цикла" : "вариация всей музыки при запуске");
   syncTransport();
 }
 function toggleAuto() {
-  if (scope === "local") {
-    if (!selected) return;
-    selected.auto = !selected.auto; engine.update(selected); persist(selected);
-    notify(selected.auto?"Авто: звучание следа меняется само":"Авто следа выключено");
-  } else {
-    globalAuto = !globalAuto; composition?.setAuto(globalAuto);
-    notify(globalAuto?"Авто: музыка развивается сама":"Авто композиции выключено");
-  }
+  globalAuto = !globalAuto; composition?.setAuto(globalAuto);
+  notify(globalAuto?"авто: вся музыка развивается сама":"авто выключено");
   syncTransport();
 }
 $("randomScore").onclick = queueRandom;
@@ -267,7 +256,7 @@ $("finish").onclick = async () => {
   $("dock").classList.add("hidden");$("topTools").classList.add("hidden");
   await new Promise(resolve=>setTimeout(resolve,matchMedia("(prefers-reduced-motion: reduce)").matches?30:2200));
   entered=false;leaving=false;exterior=false;world?.wide(false);
-  $("app").classList.remove("entered");$("intro").classList.remove("hidden");$("enter").disabled=false;
+  $("app").classList.remove("entered");document.querySelector(".brand").setAttribute("aria-label","проксемика: начать исполнение");
 };
 function setChannelMute(id, value) {
   if (!TRACK_IDS.includes(id)) return;
@@ -340,7 +329,6 @@ function renderTraceControls() {
   $("traceControls").hidden=!trace;
   traceRoot.render(trace?createElement(TraceControls,{trace,
     onControl:(key,value)=>{trace.controls[key]=value;if(key==="pitch")trace.controls.pitchOn=true;engine.update(trace);persist(trace);renderTraceControls();renderEffects();},
-    onSequence:(key,value)=>{trace.sequence[key]=value;persist(trace);renderTraceControls();},
     onDelete:()=>void deleteSample(trace),
   }):null);
 }
@@ -427,9 +415,9 @@ function captureUI(state, seconds = 0) {
   $("record").disabled = importing || expiring || samples.length >= MAX_TRACES || state === "permission" || state === "processing";
   $("import").disabled = importing || expiring || samples.length >= MAX_TRACES || state !== "idle";
   $("record").querySelector("span").textContent =
-    state === "recording" ? "Завершить запись · " + seconds + " с" :
-    state === "permission" ? "Доступ к микрофону…" :
-    state === "processing" ? "Обработка…" : samples.length >= MAX_TRACES ? "Все следы собраны" : "Принести звук";
+    state === "recording" ? "завершить запись · " + seconds + " с" :
+    state === "permission" ? "доступ к микрофону…" :
+    state === "processing" ? "обработка…" : samples.length >= MAX_TRACES ? "все следы собраны" : "принести звук";
 }
 
 const capture = createCapture({
@@ -527,16 +515,23 @@ try {
   const records = await db.all();
   samples = restoreSamples(records);
   if (samples.length < records.length) { await db.clear(); for (const sample of samples) await db.put(sample); }
+  for(const sample of samples){
+    if(sample.auto||sample.sequence.probability!==1||sample.sequence.density!==.5){
+      sample.auto=false;sample.sequence.probability=1;sample.sequence.density=.5;
+      await db.update(sample);
+    }
+  }
 } catch {
   notify("локальное хранилище недоступно. разреши хранение данных для этого сайта");
 } finally {
   initWorld(false);
   syncScene();
   render();
-  $("enter").disabled = false;
+  booted=true;
+  introTimer=setTimeout(()=>enterInstrument(),matchMedia("(prefers-reduced-motion: reduce)").matches?850:1900);
 }
 function renderBeat(frame){
-  $("position").textContent=frame?"Такт "+(Math.floor(frame.step/8)+1)+" · шаг "+(frame.step+1):"Остановлено";
+  $("position").textContent=frame?"такт "+(Math.floor(frame.step/8)+1)+" · шаг "+(frame.step+1):"остановлено";
 }
 const sampleTimer=setInterval(renderSamples,600);
 const debugTimer=setInterval(()=>{
@@ -548,6 +543,7 @@ document.addEventListener("visibilitychange",()=>{if(!document.hidden) void chec
 document.addEventListener("click",event=>{if(entered && event.isTrusted && event.target.closest("button") && !event.target.closest("#view")) touch();});
 document.addEventListener("change",event=>{if(entered && event.isTrusted) touch();});
 window.addEventListener("pagehide", (event) => {
+  clearTimeout(introTimer);
   if (world) cancelAnimationFrame(world.frame);
   capture.cancel();
   if (event.persisted) {
@@ -563,7 +559,7 @@ window.addEventListener("pagehide", (event) => {
   }
 });
 window.addEventListener("pageshow", (event) => {
-  if (event.persisted) void checkSession();
+  if (event.persisted) {void checkSession();if(!entered&&booted&&!leaving)introTimer=setTimeout(()=>enterInstrument(),850);}
   if (event.persisted && world) {
     world.clock.getDelta();
     world.animate();

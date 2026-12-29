@@ -53,6 +53,13 @@ def run(url, sample_file):
             page.add_init_script("""(() => {
               const old = AudioNode.prototype.connect;
               window.__audio = [];
+              window.__micRequests = 0;
+              const realMic=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+              navigator.mediaDevices.getUserMedia=(options)=>{
+                 window.__micRequests++;
+                 if(window.__denyNextMic){window.__denyNextMic=false;return Promise.reject(new Error("denied"));}
+                 return realMic(options);
+              };
               AudioNode.prototype.connect = function(target,...args) {
                 if (target instanceof AudioDestinationNode) {
                   const analyser = this.context.createAnalyser();
@@ -63,23 +70,22 @@ def run(url, sample_file):
               };
             })()""")
             page.goto(url, wait_until="domcontentloaded", timeout=90000)
-            expect(page.locator("#enter")).to_be_enabled()
+            expect(page.locator("#enter")).to_have_count(0)
             expect(page.locator("#webglFallback")).to_be_hidden()
             expect(page.locator(".brand")).to_have_text("проксемика")
-            assert page.locator(".brand").evaluate("(e)=>getComputedStyle(e).fontFamily.includes('Golos Text') && getComputedStyle(e).fontWeight === '600' && getComputedStyle(e).borderRadius === '50%' && getComputedStyle(e).borderTopWidth === '1px'")
-            expect(page.locator("#enter")).to_have_text("Коснуться тишины")
+            assert page.locator(".brand").evaluate("(e)=>getComputedStyle(e).fontFamily.includes('Golos Text') && getComputedStyle(e).fontWeight === '700' && getComputedStyle(e).borderRadius === '50%' && parseFloat(getComputedStyle(e).borderTopWidth)>=2")
             expect(page.locator("#world")).to_have_attribute("data-intro","true")
             expect(page.locator("#world")).to_have_attribute("data-built","0")
             page.screenshot(path=str(screenshots/"01-start.png"))
-            page.evaluate("""() => {const real=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
-              navigator.mediaDevices.getUserMedia=(options)=>{navigator.mediaDevices.getUserMedia=real;return Promise.reject(new Error("denied"));};}""")
-            page.locator("#enter").click()
-            expect(page.locator("#dock")).to_be_hidden()
-            expect(page.locator("#enter")).to_be_enabled()
-            page.locator("#enter").click()
-            expect(page.locator("#dock")).to_be_visible()
+            expect(page.locator("#dock")).to_be_visible(timeout=15000)
             expect(page.locator("#effectsPanel")).to_be_visible()
             expect(page.locator("#world")).to_have_attribute("data-intro","false")
+            assert page.evaluate("window.__micRequests===0"), "Opening the instrument must not request microphone access"
+            expect(page.locator("#scope option")).to_have_count(1)
+            expect(page.locator("#scope option")).to_have_text("вся музыка")
+            assert page.locator("#autoScore").evaluate("e=>getComputedStyle(e).textTransform==='lowercase' && getComputedStyle(e).fontWeight==='700'")
+            if page.locator("#playAll").get_attribute("aria-pressed") != "true":
+                page.locator("#playAll").click()
             expect(page.locator("#playAll")).to_have_attribute("aria-pressed","true")
             expect(page.locator("#samples .trace")).to_have_count(6)
             expect(page.locator("#samples .trace[data-state=empty]")).to_have_count(6)
@@ -105,6 +111,12 @@ def run(url, sample_file):
             expect(page.locator("#dock")).to_have_attribute("data-applied-preset","breathing")
             expect(page.get_by_role("slider",name="Эхо · быстрый регулятор",exact=True)).to_have_value("0.06")
             print("PASS actual WebAudio output, independent voice reentry, and state-specific effects",flush=True)
+            page.evaluate("window.__denyNextMic=true")
+            page.locator("#record").click()
+            expect(page.locator("#notice")).to_contain_text("не удалось записать")
+            expect(page.locator("#record")).to_be_enabled()
+            expect(page.locator("#playAll")).to_have_attribute("aria-pressed","true")
+            assert page.evaluate("window.__micRequests===1")
             page.locator("#record").click()
             expect(page.locator("#record")).to_have_class("primary recording")
             expect(page.locator(".trace[data-state=recording]")).to_have_count(1)
@@ -155,8 +167,9 @@ def run(url, sample_file):
             print("PASS six traces, real recording, capacity guard and crystalline construction",flush=True)
             page.locator("#autoScore").click()
             expect(page.locator("#autoScore")).to_have_attribute("aria-pressed","true")
-            expect(page.locator("#autoScore")).to_have_text("Авто · вкл")
+            expect(page.locator("#autoScore")).to_have_text("авто · вкл")
             page.locator("#randomScore").click()
+            expect(page.locator("#notice")).to_contain_text("вариация всей музыки")
             expect(page.locator("#effectsPanel")).to_be_visible()
             expect(page.locator("#effects").locator("input[type=range]")).to_have_count(5)
             page.screenshot(path=str(screenshots/"07-effects.png"))
@@ -167,19 +180,18 @@ def run(url, sample_file):
             if page.locator("#sequenceControls [data-step='0']").get_attribute("aria-pressed") != "true" or page.locator("#sequenceControls .inline-sequence").get_attribute("data-mode") == "generator":
                 page.locator("#sequenceControls [data-step='0']").click()
             expect(page.locator("#sequenceControls .inline-sequence")).to_have_attribute("data-mode","manual")
-            page.locator("#traceControls").get_by_role("slider",name="Вероятность",exact=True).fill("1")
+            page.locator("#traceControls").get_by_role("slider",name="Громкость",exact=True).fill("-8")
             page.wait_for_function("""async () => {
               const db=await new Promise((ok,fail)=>{let r=indexedDB.open('proxemica');r.onsuccess=()=>ok(r.result);r.onerror=fail;});
               const records=await new Promise(ok=>{let r=db.transaction('samples').objectStore('samples').getAll();r.onsuccess=()=>ok(r.result)});
               db.close();
               const last=records.find(r=>r.part===5);
-              return records.every(r=>r.label==='След '+(r.part+1)) && last?.auto && last.controls.grain && last.controls.reverse && last.sequence.step===0 &&
+              return records.every(r=>r.label==='След '+(r.part+1)) && last?.auto===false && last.controls.grain && last.controls.reverse && last.controls.volume===-8 && last.controls.pan===0 && last.controls.rate===1 && last.sequence.note===0 && last.sequence.step===0 &&
                 records.filter(r=>r.part!==5).every(r=>!r.auto && !r.controls.grain && r.controls.pan===0);
             }""")
             page.locator("#scope").select_option("global")
-            expect(page.locator("#autoScore")).to_have_attribute("aria-pressed","false")
+            expect(page.locator("#autoScore")).to_have_attribute("aria-pressed","true")
             expect(page.locator("#traceControls")).to_be_hidden()
-            page.locator("#autoScore").click()
             page.locator("#randomScore").click()
             expect(page.locator("#openPerformance,#performancePanel,#openEditor,#editor,#repeat")).to_have_count(0)
             expect(page.locator("#sequenceControls")).to_be_visible()
@@ -215,7 +227,7 @@ def run(url, sample_file):
             page.wait_for_function("""() => window.__audio.every(a=>{let v=new Float32Array(a.fftSize);a.getFloatTimeDomainData(v);return v.every(x=>Math.abs(x)<.001);})""",timeout=10000)
             page.locator("#playAll").click()
             expect(page.locator("#playAll")).to_have_attribute("aria-pressed","true")
-            print("PASS scope-specific random/auto, live sequence, tempo, preset, global effects and restart",flush=True)
+            print("PASS global random/auto, scoped effects, live sequence, tempo, preset, global effects and restart",flush=True)
             page.keyboard.press("1")
             page.wait_for_function("""async()=>{let db=await new Promise(ok=>{let r=indexedDB.open('proxemica');r.onsuccess=()=>ok(r.result)});let list=await new Promise(ok=>{let r=db.transaction('samples').objectStore('samples').getAll();r.onsuccess=()=>ok(r.result)});db.close();return list.find(x=>x.part===0)?.enabled===false && list.filter(x=>x.part!==0).every(x=>x.enabled!==false)}""")
             page.keyboard.press("1")
@@ -243,27 +255,33 @@ def run(url, sample_file):
             page.screenshot(path=str(screenshots/"12-phone-trace.png"))
             page.locator("#scope").select_option("global")
             page.locator("#finish").click()
-            expect(page.locator("#intro")).to_be_visible()
+            expect(page.locator("#dock")).to_be_hidden()
+            expect(page.locator("#app")).not_to_have_class("entered")
             expect(page.locator("#world")).to_have_attribute("data-built","0")
             expect(page.locator("#world")).to_have_attribute("data-intro","true")
             page.screenshot(path=str(screenshots/"08-return.png"))
-            page.locator("#enter").click()
+            # The logo restarts the instrument after an explicit ending.
+            page.locator(".brand").click()
+            expect(page.locator("#dock")).to_be_visible()
             expect(page.locator("#count")).to_have_text("6/6")
             page.reload(wait_until="domcontentloaded",timeout=90000)
-            expect(page.locator("#enter")).to_be_enabled()
+            expect(page.locator("#dock")).to_be_visible()
             expect(page.locator("#count")).to_have_text("6/6")
+            expect(page.locator("#scope option")).to_have_count(7)
             page.evaluate("localStorage.setItem('proxemica.session.v2', String(Date.now()-3600001))")
-            page.reload(wait_until="domcontentloaded",timeout=90000)
-            expect(page.locator("#enter")).to_be_enabled()
-            expect(page.locator("#count")).to_have_text("0/6")
             # Verify actual normal-motion flight and shader rendering, not only reduced-motion.
             page.set_viewport_size({"width":1280,"height":800})
             page.emulate_media(reduced_motion="no-preference")
+            page.reload(wait_until="domcontentloaded",timeout=90000)
             expect(page.locator("#world")).to_have_attribute("data-intro","true")
             before=page.screenshot(path=str(screenshots/"09-vortex.png"))
             page.wait_for_timeout(650)
             assert before!=page.screenshot(), "Intro vortex must visibly move in normal-motion mode"
-            page.locator("#enter").click()
+            expect(page.locator("#dock")).to_be_visible()
+            expect(page.locator("#count")).to_have_text("0/6")
+            expect(page.locator("#scope option")).to_have_count(1)
+            if page.locator("#playAll").get_attribute("aria-pressed") != "true":
+                page.locator("#playAll").click()
             expect(page.locator("#playAll")).to_have_attribute("aria-pressed","true")
             page.locator("#file").set_input_files(sample_file)
             expect(page.locator("#captureDialog")).to_be_visible()

@@ -4,18 +4,16 @@ const RANGES = [
   ["volume","Громкость",-36,0,1," дБ"],
   ["rate","Скорость",.25,2,.05,"×"],
   ["pitch","Высота",-12,12,1," пт"],
-  ["probability","Вероятность",0,1,.05,"%"],
 ];
 
-export default function TraceControls({ trace, onControl, onSequence, onDelete }) {
+export default function TraceControls({ trace, onControl, onDelete }) {
   return <div className="trace-controls">
     {RANGES.map(([key,label,min,max,step,unit]) => {
-      const sequence = key === "probability";
-      const value = sequence ? trace.sequence[key] : trace.controls[key];
+      const value = trace.controls[key];
       return <label className="trace-range" key={key}>
-        <span>{label}</span><output>{sequence ? Math.round(value*100)+unit : Math.round(value*100)/100+unit}</output>
+        <span>{label}</span><output>{Math.round(value*100)/100+unit}</output>
         <input type="range" min={min} max={max} step={step} value={value} aria-label={label}
-          onChange={e => (sequence ? onSequence : onControl)(key,e.currentTarget.valueAsNumber)}/>
+          onChange={e => onControl(key,e.currentTarget.valueAsNumber)}/>
       </label>;
     })}
     <div className="trace-actions">

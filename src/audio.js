@@ -68,6 +68,7 @@ export class SoundEngine {
     this.active = new Map();
   }
 
+  canAutoplay() { return Tone.getContext().state === "running"; }
   async ready() { await Tone.start(); }
 
   async decode(blob) {
