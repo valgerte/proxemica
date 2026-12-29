@@ -60,7 +60,7 @@ export function createScanCloud(meshes, pixelRatio = 1, gradient = null, quality
       varying vec4 vVariation;
       varying float vAlpha,vLock,vGlow,vShade;
       void main(){
-        tint=pigment(position);vTarget=position;vVariation=aVariation;
+        tint=pigment();vTarget=position;vVariation=aVariation;
         float start=aVariation.x*.35;
         float travel=clamp((progress-start)/(.32+aVariation.y*.21),0.0,1.0);
         float eased=travel*travel*(3.0-2.0*travel);

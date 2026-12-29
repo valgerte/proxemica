@@ -161,7 +161,7 @@ export class World{
         void main(){
           glyph=fract(position.x*71.); float t=time*(.12+.05*sin(position.z))+position.z;
           v=position+vec3(3.*cos(t+.12*position.y),2.6*sin(t+.2*position.x),2.*sin(t));
-          tint=pigment(v);vec4 mv=modelViewMatrix*vec4(v,1.);
+          tint=pigment();vec4 mv=modelViewMatrix*vec4(v,1.);
           gl_Position=projectionMatrix*mv;
           gl_PointSize=clamp(215./max(5.,-mv.z),3.5,10.);
         }`,

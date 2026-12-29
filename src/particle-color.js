@@ -1,25 +1,23 @@
 // Shared by the opening, floating dust and architectural points only.
 export const PARTICLE_COLOR = `
 
-float seed3(vec3 p){
-  p=fract(p*.1031); p+=dot(p,p.yzx+33.33);
-  return fract((p.x+p.y)*p.z);
-}
-float field(vec3 p){
-  vec3 i=floor(p),u=fract(p);
-  u=u*u*(3.-2.*u);
-  vec3 a=vec3(1.,0.,0.),b=a.yxz;
-  return mix(mix(mix(seed3(i),seed3(i+a),u.x),mix(seed3(i+b),seed3(i+a+b),u.x),u.y),
-             mix(mix(seed3(i+a.zyx),seed3(i+a.zyx+a),u.x),mix(seed3(i+a.zyx+b),seed3(i+1.),u.x),u.y),u.z);
-}
-vec3 pigment(vec3 p) {
-  vec3 q=p*.102+vec3(.026*time,.09*sin(.12*time),.018*time);
-  float patches=field(q+field(q*1.85+1.6)*.68);
-  float light=field(q*1.77+4.3);
-  vec3 cool=mix(vec3(.032,.19,.28),vec3(.16,.60,.46),light);
-  vec3 warm=mix(vec3(.78,.16,.09),vec3(1.,.62,.21),light);
-  vec3 base=mix(cool,warm,smoothstep(.35,.68,patches));
-  return mix(base,vec3(1.,.88,.65),.45*smoothstep(.5,.85,light));
+// Fixed ink per vertex, independent of world position and camera motion.
+vec3 pigment() {
+  uint h = uint(gl_VertexID) * 747796405u + 2891336453u;
+  h = ((h >> ((h >> 28u) + 4u)) ^ h) * 277803737u;
+  h = (h >> 22u) ^ h;
+  uint ink = h % 8u;
+  vec3 c = vec3(.015,.42,1.);
+  if(ink==1u) c=vec3(1.,.05,.48);
+  if(ink==2u) c=vec3(.01,.85,.58);
+  if(ink==3u) c=vec3(1.,.13,.055);
+  if(ink==4u) c=vec3(.34,.14,1.);
+  if(ink==5u) c=vec3(1.,.72,.035);
+  if(ink==6u) c=vec3(.01,.57,.17);
+  if(ink==7u) c=vec3(.72,.97,.008);
+  float phase=float((h>>8u)&255u)*.02454;
+  float light=.95+.09*sin(time*.8+phase);
+  return c*light;
 }
 `;
 export const MARK = `

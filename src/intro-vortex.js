@@ -35,7 +35,7 @@ export function createIntroVortex(gradient, pixelRatio = 1, quality = 1) {
         r *= 1.0 + .48*(1.0-smoothstep(0.,2.8,time));
         r += sin(time*.45 + aOrbit.w*6.283)*.8;
         vec3 p = position + vec3(cos(theta)*r*1.14, sin(theta)*r*.77, (aOrbit.w-.5)*8.0 + sin(theta*.8)*2.7);
-        tint=pigment(p*.72);vWorld = p;
+        tint=pigment();vWorld = p;
         vAlpha = (.55 + .45*aOrbit.w) * (1.0 - smoothstep(21.0,25.0,r));
         vec4 mv = modelViewMatrix * vec4(p,1.0);
         gl_Position = projectionMatrix * mv;
