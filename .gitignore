@@ -4,3 +4,10 @@ dist/
 .env.*
 !.env.example
 .DS_Store
+
+__pycache__/
+.pytest_cache/
+*.py[cod]
+*.log
+playwright-report/
+test-results/

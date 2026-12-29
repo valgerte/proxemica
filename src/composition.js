@@ -8,7 +8,7 @@ import {
 import { CONTROL_SECONDS } from "./conductor.js";
 import { clamp } from "./modulation.js";
 import { planSamples } from "./sample-sequence.js";
-import { createChannel, levelOf } from "./mixer.js";
+import { createChannel } from "./mixer.js";
 // Piano voicing, open string, and two breaths for each architectural phrase.
 const phrases = [
   [["F4", "A4", "E5"], "C4", "G4", "A4"],
@@ -81,7 +81,7 @@ export function createMineralLayer(output) {
 export function createComposition(
   output,
   { onSampleStep, onSampleModulation, onVariation, getSamples = () => [],
-    auto = false, randomPending = false, exterior = false, parts = 0, live, random = Math.random } = {},
+    auto = false, autoRandom = false, randomPending = false, exterior = false, parts = 0, live, random = Math.random } = {},
 ) {
   const mix = new Tone.Volume(-8).connect(output);
   const echo = new Tone.FeedbackDelay({ delayTime: 0.81, feedback: 0.27, wet: 1 });
@@ -120,7 +120,7 @@ export function createComposition(
   const transport = Tone.getTransport();
   transport.bpm.value = 60 / PULSE_SECONDS;
   transport.position = 0;
-  const performance = createPerformance(phrases.length, random, { auto, randomPending, exterior, parts, live });
+  const performance = createPerformance(phrases.length, random, { auto, autoRandom, randomPending, exterior, parts, live });
   let tick = 0;
   let playing = true;
   let plan = [];
@@ -159,7 +159,7 @@ export function createComposition(
     const frame = performance.tick(tick++);
     if (frame.boundary) {
       plan = planSamples(getSamples(), frame.phraseNumber, frame.profile, frame.form);
-      if (frame.wasRandom) onVariation?.(frame);
+      if (frame.randomSource === "manual") onVariation?.(frame);
     }
     const targets = move(frame, time);
     const [keys, string, first, answer] = phrases[frame.phraseIndex];
@@ -202,6 +202,7 @@ export function createComposition(
   return {
     randomize: () => performance.randomize(),
     setAuto: (value) => performance.setAuto(value),
+    setAutoRandom: (value) => performance.setAutoRandom(value),
     setContext: (context) => performance.setContext(context),
     setLiveSettings: (settings) => performance.setLiveSettings(settings),
     mute: (id, value) => channels[id]?.mute(value),

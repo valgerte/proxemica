@@ -11,17 +11,18 @@ function StepRow({ label, steps, active }) {
   </div>;
 }
 
-export default function DebugPanel({ snapshot, onClose, onMute, playing, loading, auto, pending, total, parts, exterior, capture }) {
+export default function DebugPanel({ snapshot, onClose, onMute, playing, loading, auto, recurring, pending, total, parts, exterior, capture }) {
   const { frame, levels, muted } = snapshot;
   const form = frame?.form;
   const mod = frame?.mod;
   const p = frame?.profile;
   return <>
     <div className="panel-head"><strong>отладчик · D</strong><button onClick={onClose} aria-label="Закрыть отладчик">×</button></div>
-    <p id="debug-status">{playing ? "воспроизведение" : loading ? "запуск" : "остановлено"} · авто {auto ? "вкл" : "выкл"} · рандом {pending ? "в очереди" : "готов"} · запись {capture}</p>
+    <p id="debug-status">{playing ? "воспроизведение" : loading ? "запуск" : "остановлено"} · авто {auto ? "вкл" : "выкл"} · рандом {recurring ? "автоматический" : pending ? "в очереди" : "готов"} · запись {capture}</p>
     <dl className="debug-meta">
       <dt>форма</dt><dd id="debug-phase">{form?.phase.name ?? "—"}</dd>
-      <dt>секвенция / шаг</dt><dd id="debug-position">{frame ? `${frame.phraseNumber + 1} / ${frame.step + 1}` : "—"}</dd>
+      <dt>цикл</dt><dd>{form ? form.cycle + 1 : "—"}</dd>
+      <dt>секвенция / шаг</dt><dd id="debug-position">{frame ? `${form.phrase + 1} / ${frame.step + 1}` : "—"}</dd>
       <dt>энергия / плотность</dt><dd id="debug-energy">{fmt(form?.energy)} / {fmt(form?.density)}</dd>
       <dt>дистанция</dt><dd id="debug-distance">{exterior ? "снаружи" : "внутри"} · {fmt(form?.distance)}</dd>
       <dt>следы / части</dt><dd id="debug-parts">{total} / {parts}</dd>

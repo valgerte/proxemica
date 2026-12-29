@@ -3,6 +3,7 @@ import {
   MAX_MANUAL_STEPS, STEP_COUNT, PROFILE_FIELDS, TRACK_IDS, TRACK_LABELS,
   VOICE_IDS, samePattern,
 } from "./live-settings.js";
+import { PHRASES_PER_CYCLE } from "./conductor.js";
 
 export function SequenceRow({ id, generated, sounding, desired, applied, active, playing, onStep, onReset }) {
   const title = TRACK_LABELS[id];
@@ -48,7 +49,7 @@ export function ControlRange({ label, value, min = 0, max = 1, step = 0.05, form
 
 const percent = (value) => `${Math.round(value * 100)}%`;
 export default function PerformancePanel({
-  settings, frame, generatedFallback, playing, mutes, onClose, onPatternStep,
+  settings, frame, generatedFallback, playing, mutes, autoRandom, onClose, onPatternStep,
   onPatternReset, onSetting, onDepth, onTrim, onMute, onResetAll,
 }) {
   const generated = frame?.generatedProfile ?? generatedFallback;
@@ -66,9 +67,9 @@ export default function PerformancePanel({
         ))}
       </nav>
       {tab === "sequence" ? (
-        <div id="live-sequence">
+        <div id="live-sequence" data-variation={frame?.profileIndex ?? 0}>
           <div className="live-position">
-            <span>{frame ? `секвенция ${frame.phraseNumber + 1} · шаг ${frame.step + 1}/16` : "остановлено"}</span>
+            <span>{frame ? `цикл ${frame.form.cycle + 1} · секвенция ${frame.form.phrase + 1}/${PHRASES_PER_CYCLE} · шаг ${frame.step + 1}/${STEP_COUNT}` : "остановлено"}</span>
             <span>до 8 шагов на голос</span>
           </div>
           <p className="live-hint">Выбери шаги. Изменения вступят с первого шага следующей секвенции. ↺ возвращает генерацию. Ручные ряды сохраняются при Random и Auto.</p>
@@ -101,9 +102,10 @@ export default function PerformancePanel({
               onChange={(value) => onDepth("filter", value)} />
             <ControlRange label="Плавный дрейф" value={settings.depths.drift} format={percent}
               onChange={(value) => onDepth("drift", value)} />
-            <label className="live-checkbox"><input type="checkbox" checked={settings.autoRhythm}
+            <label className="live-checkbox"><input type="checkbox" checked={settings.autoRhythm} disabled={autoRandom}
               onChange={(event) => onSetting("autoRhythm", event.currentTarget.checked)} />
               Sample &amp; Hold · смена ритма каждые 2 секвенции</label>
+              {autoRandom && <p className="live-hint">Сейчас ритмом управляет рандом + авто.</p>}
           </section>
           <section className="live-expression-group">
             <h3>микшер · 1–5</h3>

@@ -17,6 +17,7 @@ export function generateProfile(seed, serial, density, varied) {
   const rand = () => hashUnit(seed ^ Math.imul(serial + 1, 0x5bd1e995), draw++);
   const slot = (min, max, fallback) => varied ? int(rand, min, max) : fallback;
   const shift = varied ? int(rand, 0, 15) : 0;
+  const rhythmDensity = clamp(density + (varied ? (rand() - 0.5) * 0.24 : 0));
   const sampleSlots = BASE_SLOTS.map((step) => (step + shift) % PULSES_PER_PHRASE);
   // Swap occupied positions with free grid cells: all nine slots remain unique.
   if (varied) {
@@ -27,12 +28,12 @@ export function generateProfile(seed, serial, density, varied) {
     }
   }
   return {
-    serial, shift, sampleSlots,
-    keys: density > 0.58 ? [0, slot(8, 12, 9)] : [0],
-    strings: density > 0.38 ? [slot(5, 12, 8)] : [],
-    breaths: density > 0.52 ? [slot(2, 7, 4), slot(11, 13, 12)] :
-      density > 0.31 ? [slot(3, 7, 5)] : [],
-    mineral: density > 0.42 ? [slot(3, 6, 3), slot(10, 14, 12)] :
+    serial, shift, sampleSlots, rhythmDensity,
+    keys: rhythmDensity > 0.58 ? [0, slot(8, 12, 9)] : [0],
+    strings: rhythmDensity > 0.38 ? [slot(5, 12, 8)] : [],
+    breaths: rhythmDensity > 0.52 ? [slot(2, 7, 4), slot(11, 13, 12)] :
+      rhythmDensity > 0.31 ? [slot(3, 7, 5)] : [],
+    mineral: rhythmDensity > 0.42 ? [slot(3, 6, 3), slot(10, 14, 12)] :
       [slot(6, 11, 8)],
     duration: varied ? 1.35 + rand() * 1.15 : 2.15,
     echo: varied ? 0.12 + rand() * 0.20 : 0.21,
@@ -51,24 +52,25 @@ export function createPerformance(phraseCount, random = Math.random, context = {
   const modulation = createModulation(AUTO_SEED, context.auto, live.depths);
   let phraseIndex = -1;
   let auto = Boolean(context.auto);
+  let autoRandom = auto && Boolean(context.autoRandom);
   let pendingSeed = context.randomPending ? drawSeed() : null;
   let serial = 0;
-  let currentProfile;
   let profileSeed = 0;
   let profileSerial = 0;
   let lastHoldSlot = -1;
-  let phraseCountPlayed = 0;
 
-  function next(form, mod, phraseNumber = phraseCountPlayed) {
-    const wasRandom = pendingSeed !== null;
+  function next(form, mod, phraseNumber) {
+    const randomSource = pendingSeed !== null ? "manual" : autoRandom ? "auto" : null;
+    const wasRandom = randomSource !== null;
     const holdSlot = Math.floor(phraseNumber / 2);
     const changedHold = holdSlot !== lastHoldSlot;
     if (wasRandom) {
       // Draw a different harmonic cell, keeping the authored harmonic vocabulary.
-      const offset = 1 + Math.floor(hashUnit(pendingSeed, serial + 17) * (phraseCount - 1));
+      const selectedSeed = pendingSeed ?? drawSeed();
+      const offset = 1 + Math.floor(hashUnit(selectedSeed, serial + 17) * (phraseCount - 1));
       phraseIndex = (Math.max(0, phraseIndex) + offset) % phraseCount;
       serial++;
-      profileSeed = pendingSeed;
+      profileSeed = selectedSeed;
       profileSerial = serial;
     } else {
       phraseIndex = (phraseIndex + 1) % phraseCount;
@@ -80,13 +82,12 @@ export function createPerformance(phraseCount, random = Math.random, context = {
     }
     // The chosen rhythmic character persists until Random or the next held Auto value.
     const generatedProfile = generateProfile(profileSeed, profileSerial, form.density, serial > 0);
-    currentProfile = applyPatterns(generatedProfile, live.patterns);
+    const currentProfile = applyPatterns(generatedProfile, live.patterns);
     pendingSeed = null;
     lastHoldSlot = holdSlot;
-    phraseCountPlayed = phraseNumber + 1;
     return {
       phraseIndex, profile: currentProfile, generatedProfile, manualPatterns: live.patterns, profileIndex: serial,
-      wasRandom, auto, seed: profileSeed,
+      wasRandom, randomSource, auto, seed: profileSeed,
     };
   }
   let variation;
@@ -95,8 +96,10 @@ export function createPerformance(phraseCount, random = Math.random, context = {
     setAuto(value) {
       auto = Boolean(value);
       modulation.setAuto(auto);
+      if (!auto) autoRandom = false;
       if (auto) lastHoldSlot = -1;
     },
+    setAutoRandom(value) { autoRandom = auto && Boolean(value); },
     setContext: conductor.setContext,
     setLiveSettings(value) {
       const next = normalizeLiveSettings(value);
@@ -118,7 +121,9 @@ export function createPerformance(phraseCount, random = Math.random, context = {
       if (boundary || !variation) variation = next(form, mod, phraseNumber);
       return {
         ...variation, form, mod, live, pulse, step, phraseNumber, onPulse, boundary,
-        pending: pendingSeed !== null, auto, wasRandom: boundary && variation.wasRandom,
+        pending: pendingSeed !== null, auto, autoRandom,
+        wasRandom: boundary && variation.wasRandom,
+        randomSource: boundary ? variation.randomSource : null,
       };
     },
   };

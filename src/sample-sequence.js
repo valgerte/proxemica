@@ -17,7 +17,8 @@ export function planSamples(samples, phraseNumber, profile, form) {
   const primary = [...events];
   const occupied = new Set(events.map((e) => e.step));
   // Optional echoes are musical events, not extra architectural parts.
-  const echoes = Math.min(primary.length, Math.max(0, Math.floor((form.density - 0.48) * 7)));
+  const density = Number.isFinite(profile.rhythmDensity) ? profile.rhythmDensity : form.density;
+  const echoes = Math.min(primary.length, Math.max(0, Math.floor((density - 0.48) * 7)));
   for (let n = 0; n < echoes; n++) {
     const item = primary[(phraseNumber + n) % primary.length];
     const free = Array.from({ length: PULSES_PER_PHRASE }, (_, i) => i)
@@ -33,7 +34,7 @@ export function planSamples(samples, phraseNumber, profile, form) {
     const available = ((next?.step ?? PULSES_PER_PHRASE) - e.step) * PULSE_SECONDS;
     return {
       ...e,
-      seconds: Math.min(2.4, available, 1.35 + form.density * 1.05),
+      seconds: Math.min(2.4, available, 1.35 + density * 1.05),
       gain: -Math.max(0, primary.length - 1) * 0.70 - (e.repeat ? 4 : 0),
     };
   });
@@ -44,9 +45,9 @@ export function sampleMix(controls, event, frame) {
   const spatial = (event.part / 8 - 0.5) * 0.36;
   return {
     volume: clamp(controls.volume + event.gain + frame.form.levels.samples, -60, 0),
-    pan: clamp(controls.pan + spatial + frame.mod.panOffset, -1, 1),
-    filter: clamp(controls.filter * frame.form.brightness * frame.mod.filterRatio, 100, 18000),
+    pan: clamp(controls.pan + spatial + frame.profile.pan + frame.mod.panOffset, -1, 1),
+    filter: clamp(controls.filter * frame.form.brightness * frame.profile.brightness * frame.mod.filterRatio, 100, 18000),
     delay: clamp(controls.delay + frame.profile.echo * 0.12, 0, 0.65),
-    reverb: clamp(controls.reverb + frame.form.space * 0.20 + frame.mod.spaceOffset, 0, 0.8),
+    reverb: clamp(controls.reverb + frame.form.space * 0.20 + (frame.profile.halo - 0.30) * 0.35 + frame.mod.spaceOffset, 0, 0.8),
   };
 }

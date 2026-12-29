@@ -73,7 +73,7 @@ header nav button {
 #mute[aria-pressed="true"] .sound-off { display: inline; }
 
 /* The score controls are part of the existing transport, not a new panel. */
-#autoScore[aria-pressed="true"], #randomScore[data-pending="true"] {
+#autoScore[aria-pressed="true"], #randomScore[aria-pressed="true"], #randomScore[data-pending="true"] {
   color: #593b43;
   background: #faebe2d9;
   box-shadow: inset 0 0 0 1px #a15c6d55;
