@@ -133,6 +133,7 @@ def run(url, sample_file):
             page.locator("#view").click()
             page.locator("#playAll").click()
             expect(page.locator("#playAll")).to_have_attribute("aria-pressed","false")
+            page.wait_for_function("""() => window.__audio.every(a=>{let v=new Float32Array(a.fftSize);a.getFloatTimeDomainData(v);return v.every(x=>Math.abs(x)<.001);})""",timeout=10000)
             page.locator("#playAll").click()
             expect(page.locator("#playAll")).to_have_attribute("aria-pressed","true")
             print("PASS scope-specific random/auto, live sequence, tempo, preset, global effects and restart",flush=True)

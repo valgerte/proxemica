@@ -19,7 +19,7 @@ export function generateProfile(seed, serial, density, varied) {
   const shift = varied ? int(rand, 0, 15) : 0;
   const rhythmDensity = clamp(density + (varied ? (rand() - 0.5) * 0.24 : 0));
   const sampleSlots = BASE_SLOTS.map((step) => (step + shift) % PULSES_PER_PHRASE);
-  // Swap occupied positions with free grid cells: all nine slots remain unique.
+  // Swap occupied positions with free grid cells: all six slots remain unique.
   if (varied) {
     for (let i = 0; i < 3; i++) {
       const index = int(rand, 0, 5);
@@ -59,6 +59,7 @@ export function createPerformance(phraseCount, random = Math.random, context = {
   let profileSeed = 0;
   let profileSerial = 0;
   let lastHoldSlot = -1;
+  let resetPending = false;
 
   function next(form, mod, phraseNumber) {
     const randomSource = pendingSeed !== null ? "manual" : autoRandom ? "auto" : null;
@@ -78,14 +79,15 @@ export function createPerformance(phraseCount, random = Math.random, context = {
         const advance = live.preset==="refraction"?2:live.preset==="echoes"?3:live.preset==="silence"&&phraseNumber%2?0:1;
         phraseIndex = phraseIndex < 0 ? 0 : (phraseIndex + advance) % phraseCount;
       }
-      if (auto && live.autoRhythm && changedHold) {
+      if (auto && live.autoRhythm && changedHold && !repeat) {
         serial++;
         profileSeed = AUTO_SEED ^ Math.floor(mod.hold * 2147483647);
         profileSerial = holdSlot;
       }
     }
     // The chosen rhythmic character persists until Random or the next held Auto value.
-    const generatedProfile = generateProfile(profileSeed, profileSerial, form.density, serial > 0);
+    const generatedProfile = repeat && variation && !wasRandom && !resetPending ? variation.generatedProfile : generateProfile(profileSeed, profileSerial, form.density, serial > 0);
+    resetPending = false;
     const currentProfile = applyPatterns(generatedProfile, live.patterns);
     for(const field of ["keys","strings","breaths","mineral"]) currentProfile[field] = currentProfile[field].filter(step=>step<length);
     currentProfile.noteShift = wasRandom || serial>0 ? [0,3,5,7,12][Math.floor(hashUnit(profileSeed, 92)*5)] : 0;
@@ -100,7 +102,7 @@ export function createPerformance(phraseCount, random = Math.random, context = {
   let variation;
   const variedVelocity = preset => ({silence:.55,refraction:.85,breathing:.75,echoes:.65,crystallization:1}[preset] ?? .75);
   return {
-    randomize() { if (pendingSeed === null) pendingSeed = drawSeed(); },
+    randomize() { pendingSeed = drawSeed(); },
     setAuto(value) {
       auto = Boolean(value);
       modulation.setAuto(auto);
@@ -109,7 +111,7 @@ export function createPerformance(phraseCount, random = Math.random, context = {
     },
     setAutoRandom(value) { autoRandom = auto && Boolean(value); },
     setRepeat(value) { repeat = Boolean(value); },
-    resetVariation() { pendingSeed=null; profileSeed=profileSerial=serial=0; },
+    resetVariation() { pendingSeed=null; profileSeed=profileSerial=serial=0; resetPending=true; },
     setContext: conductor.setContext,
     setLiveSettings(value) {
       const next = normalizeLiveSettings(value);

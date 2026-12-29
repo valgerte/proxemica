@@ -18,7 +18,7 @@ assert.equal(randomized.blob,trace.blob);assert.notDeepEqual(randomized.sequence
 assert.deepEqual(traces[0].controls,defaults());
 assert.equal(normalizeSequence().step,-1);
 const score=createPerformance(8,()=>.4,{live:{length:8,bpm:66}});let first=score.tick(0);assert.equal(first.length,8);
-score.setRepeat(true);let second=score.tick(48);assert.equal(second.phraseIndex,first.phraseIndex);
+score.setRepeat(true);let second=score.tick(48);assert.equal(second.phraseIndex,first.phraseIndex);assert.deepEqual(second.generatedProfile,first.generatedProfile);
 score.setLiveSettings({length:12});let third=score.tick(96);assert.equal(third.length,12);
 console.log("PASS: expiration at 60 minutes, no stale renewal, six traces, isolated variation, repeat and variable length");
 assert.equal(normalizeSequence({step:-1}).step,-1,"Automatic step must survive persistence");

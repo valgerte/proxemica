@@ -255,7 +255,7 @@ function renderPerformance() {
   if ($("performancePanel").classList.contains("hidden")) return;
   const frame = composition?.snapshot().frame ?? null;
   performanceRoot.render(createElement(PerformancePanel, {
-    settings: liveSettings, frame, generatedFallback, playing: Boolean(composition),
+    settings: liveSettings, frame, generatedFallback, playing: Boolean(composition), metrics: engine.levels(),
     mutes: channelMutes, autoRandom: false, onClose: () => togglePerformance(false),
     onPatternStep: (id, step, base) => setLiveSettings({
       ...liveSettings, patterns: { ...liveSettings.patterns, [id]: togglePatternStep(liveSettings.patterns[id], base, step) },

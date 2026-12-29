@@ -15,7 +15,7 @@ class SampleChannel {
     this.player.chain(this.filter, this.delay, this.pan, this.volume);
     this.grains = new Tone.GrainPlayer({url:buffer,grainSize:.16,overlap:.04}).connect(this.filter);
     this.theme = new Tone.Synth({oscillator:{type:"sine"},volume:-19,envelope:{attack:.06,decay:.35,sustain:.12,release:.7}}).connect(this.filter);
-    this.volume.fan(this.dry, this.space);
+    this.gate = new Tone.Gain(1); this.volume.connect(this.gate); this.gate.fan(this.dry,this.space);
     this.player.playbackRate = controls.rate;
     this.player.loop = controls.loop;
     this.delay.wet.value = controls.delay;
@@ -30,7 +30,7 @@ class SampleChannel {
     this.volume.volume.setTargetAtTime(c.volume, time, 0.09);
   }
   dispose() {
-    [this.theme, this.grains, this.player, this.filter, this.delay, this.pan, this.volume, this.dry, this.space].forEach((node) => node.dispose());
+    [this.theme, this.grains, this.player, this.filter, this.delay, this.pan, this.volume, this.gate, this.dry, this.space].forEach((node) => node.dispose());
   }
 }
 
@@ -39,14 +39,15 @@ export class SoundEngine {
     this.voices = new Map();
     this.loading = new Map();
     this.epoch = 0;
-    this.master = new Tone.Volume(-5).toDestination();
+    this.playbackGate=new Tone.Gain(0).toDestination();
+    this.master = new Tone.Volume(-5).connect(this.playbackGate);
     this.limiter = new Tone.Limiter(-2).connect(this.master);
     this.compressor = new Tone.Compressor({threshold:-14,ratio:2,attack:.02,release:.25}).connect(this.limiter);
     this.masterPan = new Tone.Panner(0).connect(this.compressor);
     this.masterReverb = new Tone.Freeverb({roomSize:.75,dampening:2800,wet:0}).connect(this.masterPan);
     this.masterDelay = new Tone.FeedbackDelay({delayTime:.45,feedback:.22,wet:0}).connect(this.masterReverb);
     this.input = new Tone.Filter({frequency:18000,type:"lowpass",Q:.7}).connect(this.masterDelay);
-    this.fft = new Tone.FFT(256); this.master.connect(this.fft);
+    this.fft = new Tone.FFT(256); this.playbackGate.connect(this.fft);
     this.scoreBus = new Tone.Gain(0).connect(this.input);
     this.previewBus = new Tone.Gain(0).connect(this.input);
     // Two shared reverbs, with independent per-take send levels. The effect
@@ -56,7 +57,7 @@ export class SoundEngine {
     this.previewSpace = new Tone.Freeverb({ roomSize: 0.78, dampening: 2800, wet: 1 }).connect(this.previewBus);
     this.masterMeter = new Tone.Meter({ channelCount: 2, smoothing: 0.65 });
     this.sampleMeter = new Tone.Meter({ channelCount: 2, smoothing: 0.65 });
-    this.master.connect(this.masterMeter);
+    this.playbackGate.connect(this.masterMeter);
     this.scoreBus.connect(this.sampleMeter);
     this.muted = false;
     this.samplesMuted = false;
@@ -119,6 +120,7 @@ export class SoundEngine {
     if (!voice) return;
     const c = voice.controls = { ...sample.controls };
     voice.auto=Boolean(sample.auto); voice.enabled=sample.enabled!==false;
+    voice.score.gate.gain.rampTo(voice.enabled?1:0,.04);
     const player = voice.preview.player;
     player.playbackRate = c.rate;
     player.loop = c.loop;
@@ -152,7 +154,7 @@ export class SoundEngine {
   }
 
   beginScore() {
-    this.scoreRunning = true;
+    this.scoreRunning = true; this.playbackGate.gain.rampTo(1,.05);
     this.updateScoreGain(0.04);
   }
 
@@ -207,6 +209,7 @@ export class SoundEngine {
   stop() {
     this.epoch++;
     this.scoreRunning = false;
+    this.playbackGate.gain.rampTo(0,.05);
     this.scoreBus.gain.rampTo(0, 0.025);
     this.previewBus.gain.rampTo(0, 0.025);
     this.active.clear();
@@ -219,7 +222,8 @@ export class SoundEngine {
   setTraceEnabled(id,value) {
     const voice=this.voices.get(id); if(!voice)return;
     voice.enabled=Boolean(value);
-    if(!value){voice.score.player.stop();voice.score.grains.stop();voice.score.theme.triggerRelease();this.active.delete(id);}
+    voice.score.gate.gain.rampTo(value?1:0,.04);
+    if(!value){const at=Tone.now()+.05;voice.score.player.stop(at);voice.score.grains.stop(at);voice.score.theme.triggerRelease(at);this.active.delete(id);}
   }
   setMaster(c) {
     if(!c) return;
@@ -261,13 +265,15 @@ export class SoundEngine {
   }
 
   levels() {
-    return { master: levelOf(this.masterMeter), samples: levelOf(this.sampleMeter) };
+    const spectrum=Array.from(this.fft.getValue());
+    const band=(a,b)=>{const values=spectrum.slice(a,b).filter(Number.isFinite);return values.length?Math.max(-90,values.reduce((sum,n)=>sum+n,0)/values.length):-90};
+    return {master:levelOf(this.masterMeter),samples:levelOf(this.sampleMeter),bass:band(0,8),mid:band(8,70),high:band(70,256)};
   }
 
   dispose() {
     this.stop();
     this.loading.clear();
     for (const id of [...this.voices.keys()]) this.delete(id);
-    [this.scoreSpace, this.previewSpace, this.scoreBus, this.previewBus, this.sampleMeter, this.masterMeter, this.fft,this.input,this.masterDelay,this.masterReverb,this.masterPan,this.compressor,this.limiter, this.master].forEach((node) => node.dispose());
+    [this.scoreSpace, this.previewSpace, this.scoreBus, this.previewBus, this.sampleMeter, this.masterMeter, this.fft,this.input,this.masterDelay,this.masterReverb,this.masterPan,this.compressor,this.limiter, this.master,this.playbackGate].forEach((node) => node.dispose());
   }
 }

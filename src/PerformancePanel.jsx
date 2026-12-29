@@ -49,7 +49,7 @@ export function ControlRange({ label, value, min = 0, max = 1, step = 0.05, form
 
 const percent = (value) => `${Math.round(value * 100)}%`;
 export default function PerformancePanel({
-  settings, frame, generatedFallback, playing, mutes, autoRandom, onClose, onPatternStep,
+  settings, frame, generatedFallback, playing, metrics, mutes, autoRandom, onClose, onPatternStep,
   onPatternReset, onSetting, onDepth, onTrim, onMute, onResetAll,
 }) {
   const generated = frame?.generatedProfile ?? generatedFallback;
@@ -126,6 +126,7 @@ export default function PerformancePanel({
           </section>
           <section className="live-expression-group">
             <h3>Микшер</h3>
+            <label className="live-range"><span>Уровень выхода</span><meter min={-60} max={0} value={Math.max(-60,metrics?.master??-60)} aria-label="Уровень выхода" /><output>{Math.round(metrics?.master??-90)} дБ</output></label>
             {TRACK_IDS.map((id) => (
               <div className="live-mix-row" key={id}>
                 <ControlRange label={`Уровень: ${TRACK_LABELS[id]}`} value={settings.trims[id]}

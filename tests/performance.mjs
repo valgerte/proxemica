@@ -57,19 +57,19 @@ assert.equal(last.mod.spaceOffset,0);
 
 // Random makes a fresh draw only on request; Auto follows an authored clock.
 let draws = 0;
-const controlled = createPerformance(8, () => [0.12, 0.91][draws++], {auto:true});
+const controlled = createPerformance(8, () => [0.12, 0.43, 0.91][draws++], {auto:true});
 const reference = createPerformance(8, () => { throw Error("Auto must not draw"); }, {auto:true});
 for(let i=0;i<phraseTicks;i++) assert.deepEqual(controlled.tick(i).mod,reference.tick(i).mod);
 assert.equal(draws,0);
 controlled.randomize();
 assert.equal(draws,1);
 controlled.randomize();
-assert.equal(draws,1,"A queued request must not be redrawn");
+assert.equal(draws,2,"Each explicit press draws once; latest queued variation wins");
 const randomOne=controlled.tick(phraseTicks);
 assert.equal(randomOne.wasRandom,true);
 assert.deepEqual(randomOne.mod,reference.tick(phraseTicks).mod);
 controlled.randomize();
-assert.equal(draws,2);
+assert.equal(draws,3);
 const randomTwo=controlled.tick(2*phraseTicks);
 assert.notEqual(randomOne.seed,randomTwo.seed);
 assert.deepEqual(randomTwo.mod,reference.tick(2*phraseTicks).mod);
