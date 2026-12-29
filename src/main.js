@@ -1,6 +1,7 @@
 import { createElement } from "react";
 import { createRoot } from "react-dom/client";
 import SampleList from "./SampleList.jsx";
+import QuickEffects from "./QuickEffects.jsx";
 import PerformancePanel from "./PerformancePanel.jsx";
 import { defaultLiveSettings, loadLiveSettings, saveLiveSettings, normalizeLiveSettings, togglePatternStep, TRACK_IDS } from "./live-settings.js";
 import { generateProfile } from "./performance.js";
@@ -41,18 +42,22 @@ let engine;
 const sampleRoot = createRoot($("samples"));
 const performanceRoot = createRoot($("performancePanel"));
 let world;
+let hoveredTrace = null, recordingState = "idle";
+let lastFrame = null;
+let leaving = false;
+const effectsRoot = createRoot($("effects"));
 const notify = (text) => {
   $("notice").textContent = text;
   clearTimeout(notify.timer);
   notify.timer = setTimeout(() => ($("notice").textContent = ""), 6500);
 };
 function initWorld() {
-  if(world) return;
+  if(world) { world.enter(); return; }
   try {
     world = new World($("world"), (part) => {
       const sample = samples.find(item => item.part === part);
       if(sample) { toggleTrace(sample); select(sample); }
-    });
+    }, (part) => { hoveredTrace = part; renderSamples(); });
     world.enter();
   } catch (error) {
     $("webglFallback").hidden = false;
@@ -66,6 +71,7 @@ function syncScene() {
   const parts = occupiedParts();
   // This is the only path to architectural change. Musical time never calls it.
   world?.setParts(parts);
+  world?.setSelection(selected?.part, samples.filter(s=>s.enabled!==false).map(s=>s.part));
   $("stageNumber").textContent = String(parts.length).padStart(2, "0");
   $("stageTitle").textContent = samples.length ? PARTS[samples.at(-1).part].toLowerCase() : "тишина";
   composition?.setContext({ parts: parts.length, exterior });
@@ -82,6 +88,11 @@ function syncTransport() {
   $("autoScore").disabled = scope === "local" && !selected;
   $("autoScore").setAttribute("aria-pressed", String(scope === "local" ? Boolean(selected?.auto) : globalAuto));
   $("scope").value = scope;
+  $("scope").querySelector('option[value="local"]').disabled = !selected;
+  $("resetScope").disabled = scope === "local" && !selected;
+  $("openEditor").disabled = !selected;
+  $("effectTarget").textContent=scope==="local"&&selected?selected.label:"Вся композиция";
+  renderEffects();
   $("repeat").setAttribute("aria-pressed", String(repeat));
 }
 async function clearSession() {
@@ -97,7 +108,7 @@ async function clearSession() {
     for (const id of TRACK_IDS) channelMutes[id] = false;
     engine?.setMaster(liveSettings.master);
     world?.wide(false);
-    $("editor").classList.add("hidden"); $("library").classList.add("hidden");
+    toggleEditor(false); togglePerformance(false);
     syncScene(); syncTransport(); render();
     notify("Сессия истекла. Следы очищены.");
   } catch (error) { notify("Не удалось очистить локальное хранилище."); console.error(error); }
@@ -166,13 +177,14 @@ function stopScore(check = true) {
   composition?.stop();
   composition = undefined;
   engine?.stop();
+  lastFrame=null;world?.setSignal(null);renderBeat(null);
   syncTransport();
   renderPerformance();
   if (check && samples.length) void checkSession();
 }
 
 $("enter").onclick = async () => {
-  if (entered || expiring) return;
+  if (entered || expiring || leaving) return;
   $("enter").disabled = true;
   try {
     engine ??= new SoundEngine();
@@ -181,8 +193,11 @@ $("enter").onclick = async () => {
     stream.getTracks().forEach(track => track.stop());
     if (session.expired) { await checkSession({force:true}); session.restart(); }
     else session.touch();
-    entered = true; initWorld(); syncScene();
-    $("intro").classList.add("hidden"); $("dock").classList.remove("hidden");
+    entered = true; $("app").classList.add("entered");
+    $("intro").classList.add("hidden"); $("dock").classList.remove("hidden"); $("topTools").classList.remove("hidden");
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) await new Promise(resolve=>setTimeout(resolve,560));
+    if(leaving||!entered)return;
+    initWorld(); syncScene();
     await play();
   } catch { notify("Нужен доступ к микрофону. Нажми ещё раз, чтобы повторить."); }
   finally { $("enter").disabled = entered; }
@@ -190,7 +205,7 @@ $("enter").onclick = async () => {
 function queueRandom() {
   if (scope === "local") {
     if (!selected) return;
-    Object.assign(selected, randomizeTrace(selected)); engine.update(selected); persist(selected); select(selected);
+    Object.assign(selected, randomizeTrace(selected)); engine.update(selected); persist(selected); select(selected, {open: !$("editor").classList.contains("hidden")});
     notify("Вариация выбранного следа");
   } else {
     globalPending = true; composition?.randomize();
@@ -208,12 +223,12 @@ function toggleAuto() {
 $("randomScore").onclick = queueRandom;
 $("autoScore").onclick = toggleAuto;
 $("playAll").onclick = () => composition ? stopScore() : play();
-$("scope").onchange = () => { scope = $("scope").value; syncTransport(); };
+$("scope").onchange = () => { scope = $("scope").value; if(scope==="global")toggleEditor(false); syncTransport(); };
 $("repeat").onclick = () => { repeat = !repeat; composition?.setRepeat(repeat); syncTransport(); };
 $("resetScope").onclick = () => {
   if (scope === "local" && selected) {
     selected.controls = defaults(); selected.sequence = normalizeSequence(); selected.auto = false;
-    engine.update(selected); persist(selected); select(selected);
+    engine.update(selected); persist(selected); select(selected, {open: !$("editor").classList.contains("hidden")});
   } else if (scope === "global") {
     globalAuto = globalPending = repeat = false; composition?.setAuto(false); composition?.setRepeat(false); composition?.resetVariation();
     resetLiveSettings();
@@ -225,6 +240,15 @@ function setWide(value) {
   $("view").textContent = exterior ? "приблизиться" : "отдалиться";
 }
 $("view").onclick = () => setWide(!exterior);
+$("finish").onclick = async () => {
+  if(!entered||leaving)return;
+  leaving=true; stopScore(false);capture.cancel();clearPreview();
+  toggleEditor(false);togglePerformance(false);world?.leave();
+  $("dock").classList.add("hidden");$("topTools").classList.add("hidden");
+  await new Promise(resolve=>setTimeout(resolve,matchMedia("(prefers-reduced-motion: reduce)").matches?30:2200));
+  entered=false;leaving=false;exterior=false;world?.wide(false);
+  $("app").classList.remove("entered");$("intro").classList.remove("hidden");$("enter").disabled=false;
+};
 function setChannelMute(id, value) {
   if (!TRACK_IDS.includes(id)) return;
   channelMutes[id] = Boolean(value);
@@ -239,22 +263,50 @@ function setLiveSettings(next) {
   engine.setSamplesTrim(liveSettings.trims.samples);
   engine.setMaster(liveSettings.master);
   try { saveLiveSettings(window.localStorage, liveSettings); } catch { /* session controls still work */ }
-  renderPerformance();
+  syncTopControls(); renderEffects(); renderPerformance();
 }
 function resetLiveSettings() {
   setLiveSettings(defaultLiveSettings());
   for (const id of TRACK_IDS) setChannelMute(id, false);
 }
 function togglePerformance(force) {
-  const panel = $("performancePanel");
-  const next = force ?? panel.classList.contains("hidden");
-  panel.classList.toggle("hidden", !next);
-  $("openPerformance").setAttribute("aria-expanded", String(next));
-  if (next) {
-    $("library").classList.add("hidden");
-    $("editor").classList.add("hidden");
-    renderPerformance();
-  }
+  const panel=$("performancePanel");
+  const next=force??panel.classList.contains("hidden");
+  panel.classList.toggle("hidden",!next);
+  $("openPerformance").setAttribute("aria-expanded",String(next));
+  if(next){toggleEditor(false);renderPerformance();}
+}
+function toggleEditor(force) {
+  const panel=$("editor"),next=Boolean(selected)&&(force??panel.classList.contains("hidden"));
+  panel.classList.toggle("hidden",!next);$("openEditor").setAttribute("aria-expanded",String(next));
+  if(next){togglePerformance(false);renderEditor(selected);}
+}
+const presets={silence:{bpm:60,density:.18,duration:1.5,probability:.68},refraction:{bpm:68,density:.56,duration:.85,probability:.96},breathing:{bpm:64,density:.42,duration:1.25,probability:.88},echoes:{bpm:62,density:.33,duration:1.1,probability:.8,trims:{keys:-8,string:-10,breath:-8,mineral:-10,samples:0}},crystallization:{bpm:72,density:.83,duration:.9,probability:1}};
+function setSetting(id,value) {
+  const defaults=defaultLiveSettings();
+  setLiveSettings({...liveSettings,...(id==="preset"?{trims:defaults.trims,...presets[value]}:{}),[id]:value});
+}
+function syncTopControls(){
+  $("theme").value=liveSettings.preset;$("tempo").value=liveSettings.bpm;$("tempoValue").value=liveSettings.bpm+" уд/мин";
+}
+$("theme").onchange=()=>setSetting("preset",$("theme").value);
+$("tempo").oninput=()=>setSetting("bpm",Number($("tempo").value));
+function renderEffects(){
+  const local=scope==="local";
+  const controls=local?(selected?.controls??defaults()):liveSettings.master;
+  effectsRoot.render(createElement(QuickEffects,{controls,local,disabled:local&&!selected,onChange:(key,value)=>{
+    if(local&&selected){
+      selected.controls[key]=value;engine.update(selected);persist(selected);
+      if(!$("editor").classList.contains("hidden"))updateEditorValue(key,value);
+      renderEffects();
+    } else if(!local)setLiveSettings({...liveSettings,master:{...liveSettings.master,[key]:value}});
+  }}));
+}
+function updateEditorValue(key,value){
+  const input=$("parameters").querySelector('[data-control="'+key+'"]');
+  if(!input)return;
+  if(input.type==="checkbox")input.checked=value;
+  else{input.value=value;const out=input.parentElement.querySelector("span");if(out)out.textContent=value+" "+(input.dataset.unit??"");}
 }
 function renderPerformance() {
   if ($("performancePanel").classList.contains("hidden")) return;
@@ -268,17 +320,15 @@ function renderPerformance() {
     onPatternReset: (id) => setLiveSettings({
       ...liveSettings, patterns: { ...liveSettings.patterns, [id]: null },
     }),
-    onSetting: (id, value) => {
-      const presets={silence:{bpm:60,density:.18,duration:1.5,probability:.68},refraction:{bpm:68,density:.56,duration:.85,probability:.96},breathing:{bpm:64,density:.42,duration:1.25,probability:.88},echoes:{bpm:62,density:.33,duration:1.1,probability:.8,trims:{keys:-8,string:-10,breath:-8,mineral:-10,samples:0}},crystallization:{bpm:72,density:.83,duration:.9,probability:1}};
-      const defaults=defaultLiveSettings();
-      setLiveSettings({...liveSettings,...(id==="preset"?{trims:defaults.trims,...presets[value]}:{}),[id]:value});
-    },
+    onSetting: setSetting,
     onDepth: (id, value) => setLiveSettings({ ...liveSettings, depths: { ...liveSettings.depths, [id]: value } }),
     onTrim: (id, value) => setLiveSettings({ ...liveSettings, trims: { ...liveSettings.trims, [id]: value } }),
     onMute: setChannelMute, onResetAll: resetLiveSettings,
   }));
 }
 $("openPerformance").onclick = () => togglePerformance();
+$("openEditor").onclick=()=>toggleEditor();
+$("deleteSelected").onclick=()=>{if(selected)void deleteSample(selected);};
 
 window.addEventListener("keydown", (event) => {
   if (event.repeat || event.metaKey || event.ctrlKey || event.altKey || !entered) return;
@@ -294,36 +344,24 @@ window.addEventListener("keydown", (event) => {
     const trace = samples.find(sample => sample.part === Number(event.code.at(-1)) - 1);
     if (trace) toggleTrace(trace);
   }
-  if (event.code === "Escape") { event.preventDefault(); togglePerformance(false); $("editor").classList.add("hidden"); $("library").classList.add("hidden"); setWide(true); }
+  if (event.code === "Escape") { event.preventDefault(); togglePerformance(false); toggleEditor(false); setWide(true); }
   if (event.code !== "Escape") touch();
 });
 
-const narrowLayout = () => matchMedia("(max-width: 800px)").matches;
-$("openLibrary").onclick = () => {
-  togglePerformance(false);
-  if (!$("editor").classList.contains("hidden")) {
-    $("editor").classList.add("hidden");
-    $("library").classList.remove("hidden");
-    return;
-  }
-  $("library").classList.toggle("hidden");
-};
 function renderSamples() {
-  sampleRoot.render(createElement(SampleList, {
-    samples, selectedId: selected?.id, personal: true,
-    isPlaying: (id) => samples.find(sample => sample.id === id)?.enabled !== false,
-    onSelect: select,
-    onToggle: toggleTrace,
-    onDelete: deleteSample,
+  sampleRoot.render(createElement(SampleList,{
+    samples,selectedId:selected?.id,hovered:hoveredTrace,recording:recordingState==="recording",
+    isPlaying:id=>samples.find(s=>s.id===id)?.enabled!==false,
+    isSounding:sample=>Boolean(composition&&!engine?.muted&&sample.enabled!==false&&lastFrame?.plan?.some(e=>e.id===sample.id&&lastFrame.step>=e.step&&(lastFrame.step-e.step)*60/liveSettings.bpm/2<e.seconds)),
+    onSelect:sample=>select(sample),onToggle:toggleTrace,
+    onHover:part=>{hoveredTrace=part;world?.setHover(part);renderSamples();}
   }));
 }
 function render() {
-  $("empty").hidden = samples.length > 0;
-  $("count").textContent = samples.length + "/6";
-  $("openLibrary").textContent = "Следы " + samples.length + "/6";
-  captureUI(capture.state); syncTransport();
-  renderSamples();
-  renderPerformance();
+  $("count").textContent=samples.length+"/6";
+  captureUI(capture.state);
+  syncTopControls();syncTransport();renderSamples();renderPerformance();
+  world?.setSelection(selected?.part,samples.filter(s=>s.enabled!==false).map(s=>s.part));
 }
 
 async function deleteSample(sample) {
@@ -336,7 +374,7 @@ async function deleteSample(sample) {
     syncScene();
     if (selected?.id === sample.id) {
       selected = null; scope = "global";
-      $("editor").classList.add("hidden");
+      toggleEditor(false);
     }
     render();
   } catch {
@@ -360,12 +398,13 @@ function persist(sample) {
   if (!expiring && !deleting.has(sample.id) && samples.includes(sample))
     db.update(sample).catch(() => notify("не удалось сохранить настройку"));
 }
-function select(sample) {
-  if (deleting.has(sample.id) || !samples.includes(sample)) return;
-  togglePerformance(false);
-  selected = sample; scope = "local"; syncTransport();
-  $("library").classList.add("hidden");
-  $("editor").classList.remove("hidden");
+function select(sample,{open=false}={}) {
+  if(deleting.has(sample.id)||!samples.includes(sample))return;
+  selected=sample;scope="local";syncTransport();
+  if(open||!$("editor").classList.contains("hidden"))toggleEditor(true);
+  render();
+}
+function renderEditor(sample){
   $("selectedName").textContent = sample.label;
   $("parameters").replaceChildren();
   for (const [key, title, min, max, step, unit] of params) {
@@ -380,11 +419,11 @@ function select(sample) {
     input.max = max;
     input.step = step;
     input.value = sample.controls[key];
-    input.setAttribute("aria-label", title);
+    input.setAttribute("aria-label", title);input.dataset.control=key;input.dataset.unit=unit;
     input.oninput = () => {
       sample.controls[key] = Number(input.value);
       out.textContent = input.value + " " + unit;
-      engine.update(sample);
+      engine.update(sample);renderEffects();
     };
     input.onchange = () => persist(sample);
     label.append(out, input);
@@ -392,8 +431,8 @@ function select(sample) {
   }
   for (const [key, title] of [["loop","Повторять запись"],["grain","Гранулярная обработка"],["reverse","Обратное воспроизведение"],["filterOn","Фильтр"],["resonanceOn","Резонанс"],["delayOn","Эхо"],["reverbOn","Реверберация"],["panOn","Панорама"],["pitchOn","Изменение высоты"]]) {
     const label = document.createElement("label"); label.className = "param";
-    const input = document.createElement("input"); input.type = "checkbox"; input.checked = sample.controls[key];
-    input.onchange = () => { sample.controls[key] = input.checked; engine.update(sample); persist(sample); };
+    const input = document.createElement("input"); input.type = "checkbox"; input.checked = sample.controls[key];input.dataset.control=key;
+    input.onchange = () => { sample.controls[key] = input.checked; engine.update(sample); persist(sample);renderEffects(); };
     label.append(input, " " + title); $("parameters").append(label);
   }
   const stepLabel=document.createElement("label");stepLabel.className="param";stepLabel.textContent="Шаг";
@@ -410,9 +449,8 @@ function select(sample) {
     input.onchange=()=>persist(sample);
     label.append(title,out,input); $("parameters").append(label);
   }
-  render();
 }
-$("closeEditor").onclick = () => $("editor").classList.add("hidden");
+$("closeEditor").onclick = () => toggleEditor(false);
 
 async function preview(blob, name) {
   if (!blob.size) throw new Error("empty file");
@@ -429,6 +467,7 @@ async function preview(blob, name) {
 }
 
 function captureUI(state, seconds = 0) {
+  recordingState=state;renderSamples();
   $("record").classList.toggle("recording", state === "recording");
   $("record").disabled = importing || expiring || samples.length >= MAX_TRACES || state === "permission" || state === "processing";
   $("import").disabled = importing || expiring || samples.length >= MAX_TRACES || state !== "idle";
@@ -538,8 +577,19 @@ try {
   render();
   $("enter").disabled = false;
 }
-const sampleTimer = setInterval(renderSamples, 600);
-const debugTimer = setInterval(() => { renderPerformance(); const frame = composition?.snapshot().frame; if(frame) $("position").textContent = "Такт " + (Math.floor(frame.step/8)+1) + " · шаг " + (frame.step+1); }, 150);
+function renderBeat(frame){
+  const length=frame?.length??liveSettings.length,strip=$("sequenceStrip");
+  if(strip.childElementCount!==length){
+    strip.replaceChildren(...Array.from({length},()=>document.createElement("i")));
+  }
+  Array.from(strip.children).forEach((el,i)=>el.classList.toggle("current",Boolean(frame&&frame.step===i)));
+  $("position").textContent=frame?"Такт "+(Math.floor(frame.step/8)+1)+" · шаг "+(frame.step+1):"Остановлено";
+}
+const sampleTimer=setInterval(renderSamples,600);
+const debugTimer=setInterval(()=>{
+  lastFrame=composition?.snapshot().frame??null;renderBeat(lastFrame);renderPerformance();renderSamples();
+  world?.setSignal(composition?engine?.levels():null);
+},150);
 const expiryTimer=setInterval(()=>{if(samples.length) void checkSession();},15000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden) void checkSession();});
 document.addEventListener("click",event=>{if(entered && event.isTrusted && event.target.closest("button") && !event.target.closest("#view")) touch();});

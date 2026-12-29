@@ -70,9 +70,9 @@ export default function PerformancePanel({
         <div id="live-sequence" data-variation={frame?.profileIndex ?? 0}>
           <div className="live-position">
             <span>{frame ? `цикл ${frame.form.cycle + 1} · такт ${Math.floor(frame.step/8)+1} · шаг ${frame.step + 1}/${frame.length}` : "остановлено"}</span>
-            <span>до 8 шагов на голос</span>
+            <span>до 8 активных шагов на голос</span>
           </div>
-          <p className="live-hint">Выбери шаги. Изменения вступят с первого шага следующего цикла. ↺ возвращает генерацию. Ручные ряды сохраняются при случайной вариации и автоматизации.</p>
+          <p className="live-hint">Выбирай шаги. Изменения вступят со следующего цикла. ↺ возвращает генерацию.</p>
           {VOICE_IDS.map((id) => <SequenceRow key={id} id={id}
             generated={generated[PROFILE_FIELDS[id]]}
             sounding={frame?.profile[PROFILE_FIELDS[id]]}

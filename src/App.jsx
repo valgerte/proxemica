@@ -1,114 +1,81 @@
 import React from "react";
+import Wordmark from "./Wordmark.jsx";
 
+export const PRESETS=[
+  ["silence","Тишина"],["refraction","Преломление"],["breathing","Дыхание"],
+  ["echoes","Отголоски"],["crystallization","Кристаллизация"],
+];
 function restartAtHome(event) {
   if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-  const home = event.currentTarget.href;
-  if (home !== window.location.href) return;
-
   event.preventDefault();
-  window.location.reload();
+  // Returning to the starting screen preserves the local sound memory.
+  document.getElementById("finish").click();
 }
-
-export default function App() {
-  return (
-    <>
-      <canvas
-        id="world"
-        aria-label="Архитектура звука, интерактивная трёхмерная сцена"
-      ></canvas>
-      <p id="webglFallback" hidden>
-        В этом браузере недоступна 3D-сцена.
-        <br />
-        Звук остаётся доступен.
-      </p>
-      <div id="app">
-        <header>
-          <a className="brand" href={import.meta.env.BASE_URL} onClick={restartAtHome}>
-            <span>проксемика</span>
-          </a>
-          <span className="eyebrow">
-            АУДИОВИЗУАЛЬНЫЙ{" "}
-            <br />
-            СИНТЕЗАТОР ДНЯ
-          </span>
-        </header>
-        <section className="intro" id="intro">
-          <button id="enter" disabled>коснуться тишины</button>
-        </section>
-        <aside id="library" className="panel hidden">
-          <div className="panel-head">
-            <span className="eyebrow">СЛЕДЫ</span>
-            <span id="count">0/6</span>
-          </div>
-          <div id="samples"></div>
-          <p id="empty">здесь появятся твои записи.</p>
-        </aside>
-        <aside id="editor" className="panel hidden">
-          <div className="panel-head">
-            <span id="selectedName">Звучание</span>
-            <button id="closeEditor" aria-label="Закрыть параметры">
-              ×
-            </button>
-          </div>
-          <div id="parameters"></div>
-        </aside>
-        <div id="stage" className="hidden">
-          <span id="stageNumber">01</span>
-          <div>
-            <span className="eyebrow" id="stageTitle">
-              ПРОСТРАНСТВО ОЖИДАЕТ
-            </span>
-            <p id="stageHint">Один звук — начало архитектуры</p>
-          </div>
+export default function App(){
+  return <>
+    <canvas id="world" aria-label="Интерактивная архитектура звука"></canvas>
+    <p id="webglFallback" hidden>3D-сцена недоступна в этом браузере.<br/>Звуком можно управлять ниже.</p>
+    <div id="app">
+      <header className="topbar">
+        <a className="brand" href={import.meta.env.BASE_URL} onClick={restartAtHome} aria-label="Проксемика: на стартовый экран"><Wordmark/></a>
+        <div className="top-tools hidden" id="topTools">
+          <label className="theme-control"><span>Музыкальное состояние</span>
+            <select id="theme" aria-label="Музыкальное состояние">{PRESETS.map(([id,label])=><option key={id} value={id}>{label}</option>)}</select>
+          </label>
+          <div className="navigation"><button id="view">Отдалиться</button><button id="finish" title="Завершить исполнение и вернуться к началу" aria-label="Завершить исполнение">Завершить</button></div>
         </div>
-        <footer id="dock" className="hidden">
-          <div className="transport">
-            <button id="playAll" aria-label="Воспроизвести">
-              <span className="play-icon" aria-hidden="true" />
-            </button>
-            <button id="randomScore" type="button" title="Новая вариация со следующего цикла (V)" aria-label="Случайная вариация">
-              случайно
-            </button>
-            <button id="autoScore" type="button" aria-pressed="false" title="Автоматизация параметров по времени (A)">
-              авто
-            </button>
-            <button id="openPerformance" type="button" aria-expanded="false" aria-controls="performancePanel" title="Исполнение (S)">исполнение</button>
-            <button id="openLibrary">Следы 0/6</button>
-            <select id="scope" aria-label="Область управления"><option value="global">Вся композиция</option><option value="local">Выбранный след</option></select>
-            <button id="repeat" aria-pressed="false">Повтор</button>
-            <button id="resetScope">Сбросить</button>
-            <span id="position" aria-live="off">Такт 1 · шаг 1</span>
-          </div>
-          <div className="capture">
-            <button id="record" className="primary">
-              <b className="record-dot"></b>
-              <span>Принести звук</span>
-            </button>
-            <button id="import">Импорт</button>
-            <input id="file" type="file" accept="audio/*" hidden />
-          </div>
-          <button id="view">Отдалиться</button>
-        </footer>
-        <aside id="performancePanel" className="panel hidden" aria-label="Управление исполнением"></aside>
-        <div id="notice" role="status" aria-live="polite"></div>
-        <dialog id="captureDialog">
-          <h2>След</h2>
-          <input
-            id="label"
-            maxLength="60"
-            placeholder="Имя звука"
-            aria-label="Название записи"
-          />
-          <audio id="preview" controls></audio>
-          <div className="dialog-actions">
-            <button id="discard">Отпустить</button>
-            <button id="save" className="primary">
-              Оставить
-            </button>
-          </div>
-        </dialog>
-
+      </header>
+      <section className="intro" id="intro">
+        <button id="enter" disabled>Коснуться тишины <span aria-hidden="true">↗</span></button>
+        <p>Аудиовизуальный синтезатор</p>
+      </section>
+      <div id="stage" className="sr-only" aria-live="polite">
+        <span id="stageNumber">00</span><span id="stageTitle">Тишина</span>
       </div>
-    </>
-  );
+      <footer id="dock" className="hidden">
+        <div className="dock-details">
+          <section id="editor" className="detail hidden" aria-label="Параметры выбранного следа">
+            <div className="panel-head"><strong id="selectedName">Звучание</strong><button id="deleteSelected" type="button">Удалить след</button><button id="closeEditor" aria-label="Закрыть параметры">×</button></div>
+            <div id="parameters"></div>
+          </section>
+          <section id="performancePanel" className="detail hidden" aria-label="Управление исполнением"></section>
+        </div>
+        <div className="dock-grid">
+          <section className="dock-section transport" aria-label="Воспроизведение">
+            <div className="transport-main">
+              <button id="playAll" aria-label="Воспроизвести"><span className="play-icon" aria-hidden="true"/></button>
+              <div className="beat-info"><span id="position">Такт 1 · шаг 1</span><div id="sequenceStrip" aria-hidden="true"/></div>
+              <label className="tempo-control" htmlFor="tempo">Темп <output id="tempoValue">66</output><input id="tempo" type="range" min="48" max="120" step="1" defaultValue="66" aria-label="Темп композиции"/></label>
+            </div>
+            <div className="transport-sub"><button id="openPerformance" type="button" aria-expanded="false" aria-controls="performancePanel">Секвенсор и микшер</button><button id="repeat" aria-pressed="false">Повтор</button></div>
+          </section>
+          <section id="library" className="dock-section" aria-label="Звуковые следы">
+            <div className="capture">
+              <button id="record" className="primary"><b className="record-dot" aria-hidden="true"/><span>Принести звук</span></button>
+              <button id="import">Импорт</button><span id="count" aria-label="Занятые позиции">0/6</span>
+              <input id="file" type="file" accept="audio/*" hidden/>
+            </div>
+            <div id="samples"></div>
+          </section>
+          <section className="dock-section effect-section" aria-label="Обработка звука">
+            <div className="effect-actions">
+              <select id="scope" aria-label="Область управления"><option value="global">Вся композиция</option><option value="local">Выбранный след</option></select>
+              <button id="randomScore" type="button" title="Новая вариация со следующего цикла (V)" aria-label="Случайная вариация">Случайно</button>
+              <button id="autoScore" type="button" aria-pressed="false" title="Автоматизация (A)">Авто</button>
+              <button id="resetScope" type="button">Сбросить</button>
+            </div>
+            <div id="effects"></div>
+            <div className="effect-bottom"><span id="effectTarget">Вся композиция</span><button id="openEditor" type="button" aria-expanded="false" aria-controls="editor" disabled>Параметры следа</button></div>
+          </section>
+        </div>
+      </footer>
+      <div id="notice" role="status" aria-live="polite"></div>
+      <dialog id="captureDialog">
+        <h2>Звуковой след</h2>
+        <input id="label" maxLength="60" placeholder="Название звука" aria-label="Название записи"/>
+        <audio id="preview" controls/>
+        <div className="dialog-actions"><button id="discard">Не сохранять</button><button id="save" className="primary">Оставить</button></div>
+      </dialog>
+    </div>
+  </>;
 }
