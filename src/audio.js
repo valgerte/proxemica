@@ -13,7 +13,7 @@ class SampleChannel {
     this.delay = new Tone.FeedbackDelay(0.45, 0.25);
     this.dry = new Tone.Gain(1 - controls.reverb).connect(output);
     this.space = new Tone.Gain(controls.reverb).connect(space);
-    this.pan = new Tone.Panner(controls.pan);
+    this.pan = new Tone.Panner({pan:controls.pan,channelCount:2});
     this.volume = new Tone.Volume(controls.volume);
     this.sourceGain=new Tone.Gain(normalization).connect(this.filter);
     this.player.connect(this.sourceGain);
@@ -50,7 +50,9 @@ export class SoundEngine {
     this.master = new Tone.Volume(-5).connect(this.recordingGate);
     this.limiter = new Tone.Limiter(-2).connect(this.master);
     this.compressor = new Tone.Compressor({threshold:-12,ratio:1.6,attack:.025,release:.2}).connect(this.limiter);
-    this.masterPan = new Tone.Panner(0).connect(this.compressor);
+    // Tone.Panner defaults to one input channel. A stereo master must never
+    // downmix the individual instrument pans and stereo effect returns.
+    this.masterPan = new Tone.Panner({pan:0,channelCount:2}).connect(this.compressor);
     this.masterReverb = new Tone.Freeverb({roomSize:.75,dampening:2800,wet:0}).connect(this.masterPan);
     this.masterDelay = new Tone.FeedbackDelay({delayTime:.45,feedback:.22,wet:0}).connect(this.masterReverb);
     this.input = new Tone.Filter({frequency:18000,type:"lowpass",Q:.7}).connect(this.masterDelay);
