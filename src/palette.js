@@ -13,7 +13,7 @@ export function architectureGradient() {
 // One coordinate field for all pieces. No per-mesh gradients.
 export const GRADIENT_GLSL = `
   vec2 architectureUV(vec3 p) {
-    return clamp(vec2(0.5 + p.x / 47.0, 0.5 + (p.z + 3.0) / 30.0 + (p.y-6.0)/53.0), 0.0, 1.0);
+    return clamp(vec2(0.5 + p.x / 24.0, 0.5 + (p.z + 3.0) / 65.0 + (p.y-6.0)/65.0), 0.0, 1.0);
   }
   float spatialHash(vec3 p) {
     p = fract(p * 0.3183099 + vec3(.13,.37,.73));

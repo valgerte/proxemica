@@ -174,6 +174,20 @@ def run(url, sample_file):
             page.reload(wait_until="domcontentloaded",timeout=90000)
             expect(page.locator("#enter")).to_be_enabled()
             expect(page.locator("#count")).to_have_text("0/6")
+            # Verify actual normal-motion flight and shader rendering, not only reduced-motion.
+            page.set_viewport_size({"width":1280,"height":800})
+            page.emulate_media(reduced_motion="no-preference")
+            page.locator("#enter").click()
+            expect(page.locator("#playAll")).to_have_attribute("aria-pressed","true")
+            page.locator("#file").set_input_files(sample_file)
+            expect(page.locator("#captureDialog")).to_be_visible()
+            page.locator("#label").fill("Тест движения")
+            page.locator("#save").click()
+            expect(page.locator("#count")).to_have_text("1/6")
+            page.wait_for_function("() => Number(document.querySelector('#world').dataset.flight) > .19",timeout=60000)
+            page.screenshot(path=str(screenshots/"05-flight.png"))
+            expect(page.locator("#world")).to_have_attribute("data-built","1",timeout=60000)
+            page.screenshot(path=str(screenshots/"06-wall.png"))
             assert not errors,errors
             assert not shader_errors,shader_errors
             print("PASS reload, expiration, no stale records, no runtime errors",flush=True)

@@ -20,16 +20,16 @@ export class World{
     this.renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:true,powerPreference:'high-performance'});
     this.renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
     this.renderer.setSize(innerWidth,innerHeight);
-    this.renderer.toneMapping=THREE.NeutralToneMapping;this.renderer.toneMappingExposure=.92;
+    this.renderer.toneMapping=THREE.NeutralToneMapping;this.renderer.toneMappingExposure=.94;
     this.camera=new THREE.PerspectiveCamera(42,innerWidth/innerHeight,.1,220);
-    this.camera.position.set(0,11,34);this.target=new THREE.Vector3(0,5,-3);
+    this.camera.position.set(0,13,48);this.target=new THREE.Vector3(0,7.8,-3);
     this.signal=new THREE.Vector4();this.signalTarget=new THREE.Vector4();
     this.yaw=0;this.pitch=0;this.zoom=1;this.hovered=null;this.selected=null;this.active=new Set();
     const pm=new THREE.PMREMGenerator(this.renderer),room=new RoomEnvironment();
     this.env=pm.fromScene(room).texture;this.scene.environment=this.env;room.dispose();pm.dispose();
-    this.scene.add(new THREE.HemisphereLight('#fffdfa','#e7e1dc',1.25));
-    const key=new THREE.DirectionalLight('#fff8f2',1.35);key.position.set(-12,23,14);this.scene.add(key);
-    const fill=new THREE.DirectionalLight('#eff5ff',.85);fill.position.set(14,12,-9);this.scene.add(fill);
+    this.scene.add(new THREE.HemisphereLight('#fffdfa','#e7e1dc',1.0));
+    const key=new THREE.DirectionalLight('#fff8f2',1.14);key.position.set(-12,23,14);this.scene.add(key);
+    const fill=new THREE.DirectionalLight('#eff5ff',.72);fill.position.set(14,12,-9);this.scene.add(fill);
     this.gradient=architectureGradient();
     this.base=new THREE.MeshPhysicalMaterial(quartzSurface);
     this.quality=innerWidth<760?.55:1;
@@ -58,8 +58,10 @@ export class World{
     this.handleLeave=()=>{this.drag=null;this.setHover(null);this.onHover(null)};
     this.handleWheel=e=>{if(!this.entered)return;e.preventDefault();this.zoom=clamp(this.zoom*Math.exp(e.deltaY*.0011),.47,1.5);this.dirty=true;};
     for(const [type,handler] of [['click',this.handleClick],['pointerdown',this.handleDown],['pointermove',this.handleMove],['pointerup',this.handleUp],['pointercancel',this.handleLeave],['pointerleave',this.handleLeave],['wheel',this.handleWheel]]) canvas.addEventListener(type,handler,type==='wheel'?{passive:false}:undefined);
-    this.handleResize=()=>{this.camera.aspect=innerWidth/innerHeight;this.camera.updateProjectionMatrix();this.renderer.setSize(innerWidth,innerHeight);this.dirty=true};
+    this.handleResize=()=>{this.camera.aspect=innerWidth/innerHeight;this.renderer.setSize(innerWidth,innerHeight);this.measureStage();};
     window.addEventListener('resize',this.handleResize);
+    if(typeof ResizeObserver!=="undefined"){this.stageObserver=new ResizeObserver(()=>this.measureStage());for(const node of document.querySelectorAll('.dock-grid,.topbar'))this.stageObserver.observe(node);}
+    this.measureStage();
     this.clock=new THREE.Clock();this.dirty=true;this.lastRender=-1;
     this.animate();
   }
@@ -171,14 +173,29 @@ export class World{
   }
   setHover(trace){this.hovered=trace;this.dirty=true;}
   setSelection(trace,active=[]){this.selected=trace;this.active=new Set(active);this.dirty=true;}
-  enter(){this.entered=true;if(this.atmosphere)this.atmosphere.visible=true;this.dirty=true;}
-  leave(){this.entered=false;this.setParts([]);this.signalTarget?.set(0,0,0,0);if(this.atmosphere)this.atmosphere.visible=false;}
+  enter(){this.entered=true;if(this.atmosphere)this.atmosphere.visible=true;if(this.camera)this.measureStage();this.dirty=true;}
+  leave(){this.entered=false;this.setParts([]);this.signalTarget?.set(0,0,0,0);if(this.atmosphere)this.atmosphere.visible=false;if(this.camera)this.measureStage();}
   wide(value){this.exterior=value;this.zoom=1;this.yaw=0;this.pitch=0;this.dirty=true;}
   dispose(){
     cancelAnimationFrame(this.frame);
     for(const [type,handler] of [['click',this.handleClick],['pointerdown',this.handleDown],['pointermove',this.handleMove],['pointerup',this.handleUp],['pointercancel',this.handleLeave],['pointerleave',this.handleLeave],['wheel',this.handleWheel]])this.canvas.removeEventListener(type,handler);
-    window.removeEventListener('resize',this.handleResize);
+    window.removeEventListener('resize',this.handleResize);this.stageObserver?.disconnect();
     this.scene.traverse(o=>{o.geometry?.dispose();for(const m of Array.isArray(o.material)?o.material:[o.material])m?.dispose()});this.base.dispose();this.env.dispose();this.renderer.dispose();
+  }
+  measureStage(){
+    // Frame the architecture in the area above the permanent dock, not underneath it.
+    // The optional detail tray deliberately overlays the stage without changing camera scale.
+    const dockGrid=document.querySelector(".dock-grid"),header=document.querySelector(".topbar");
+    const dockTop=this.entered?(dockGrid?.getBoundingClientRect().top||innerHeight-100):innerHeight;
+    const top=this.entered?Math.max(58,header?.getBoundingClientRect().bottom||58):0;
+    this.stageHeight=Math.max(150,dockTop-top);const stageCenter=(top+dockTop)/2;
+    const offset=Math.round(innerHeight/2-stageCenter);
+    const stageKey=innerWidth+":"+innerHeight+":"+offset;
+    if(stageKey!==this.lastStageKey){
+      this.camera.setViewOffset(innerWidth,innerHeight,0,offset,innerWidth,innerHeight);
+      this.lastStageKey=stageKey;this.dirty=true;
+    }
+    this.dirty=true;
   }
   animate(){
     this.frame=requestAnimationFrame(()=>this.animate());
@@ -198,10 +215,12 @@ export class World{
       earlierPending||=growing;
     }
     if(signalDistance(this.signal,this.signalTarget)>.005){this.signal.lerp(this.signalTarget,1-Math.exp(-dt*5));this.dirty=true;}
-    const aspect=this.camera.aspect, widthScale=aspect<1.2?1.18/aspect:1;
-    const dest=this.exterior?new THREE.Vector3(25,18,45):new THREE.Vector3(0,10.5,32);
-    dest.multiplyScalar(this.zoom*widthScale);dest.applyAxisAngle(new THREE.Vector3(0,1,0),this.yaw);dest.y+=this.pitch*25;
-    const look=new THREE.Vector3(0,5.5,-3);
+    const aspect=this.camera.aspect;
+    const scale=Math.max(1,innerHeight/(this.stageHeight??innerHeight)*.71, .86/aspect);
+    const distance=(this.exterior?58:42)*scale*this.zoom;
+    const dest=new THREE.Vector3(this.exterior?distance*.37:0,7.8+distance*.115,distance);
+    dest.applyAxisAngle(new THREE.Vector3(0,1,0),this.yaw);dest.y+=this.pitch*25;
+    const look=new THREE.Vector3(0,7.8,-3);
     const easing=this.reduce?1:1-Math.exp(-dt*2.5);
     if(this.camera.position.distanceToSquared(dest)>.0001||this.target.distanceToSquared(look)>.0001){
       this.camera.position.lerp(dest,easing);this.target.lerp(look,easing);this.camera.lookAt(this.target);this.dirty=true;
@@ -214,6 +233,7 @@ export class World{
         for(const m of part.meshes){const s=m.material.userData;s.audio.value.copy(this.signal);s.highlight.value=focus;}
       }
       this.canvas.dataset.built=String(this.revealOrder.filter(batch=>batch.every(p=>p.progress===1)).length);
+      this.canvas.dataset.flight=String(Math.max(0,...this.revealOrder.flat().filter(p=>p.target>p.progress).map(p=>p.progress)).toFixed(3));
       if(this.shadow){const amount=Math.max(...this.revealOrder.flat().map(p=>p.progress));this.shadow.visible=amount>.45;this.shadow.material.uniforms.amount.value=amount*.12;}
       this.renderer.render(this.scene,this.camera);this.dirty=false;this.lastRender=time;
     }
