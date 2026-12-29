@@ -1,3 +1,4 @@
+import "@fontsource/golos-text/cyrillic-900.css";
 import React from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";

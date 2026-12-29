@@ -81,9 +81,9 @@ def run(url, sample_file):
             expect(page.locator("#effectsPanel")).to_be_visible()
             expect(page.locator("#world")).to_have_attribute("data-intro","false")
             assert page.evaluate("window.__micRequests===0"), "Opening the instrument must not request microphone access"
-            expect(page.locator("#scope option")).to_have_count(1)
-            expect(page.locator("#scope option")).to_have_text("вся музыка")
-            assert page.locator("#autoScore").evaluate("e=>getComputedStyle(e).textTransform==='lowercase' && getComputedStyle(e).fontWeight==='700'")
+            expect(page.locator("#localScope")).to_be_disabled()
+            expect(page.locator("#masterScope")).to_have_text("вся музыка")
+            assert page.locator("#autoScore").evaluate("e=>getComputedStyle(e).textTransform==='lowercase' && getComputedStyle(e).fontWeight>='700'")
             if page.locator("#playAll").get_attribute("aria-pressed") != "true":
                 page.locator("#playAll").click()
             expect(page.locator("#playAll")).to_have_attribute("aria-pressed","true")
@@ -159,20 +159,25 @@ def run(url, sample_file):
             expect(trace).to_have_attribute("data-state","sounding",timeout=3500)
             page.wait_for_function("() => Number(document.querySelector('.trace[data-trace=\"0\"]').dataset.level)>-55",timeout=4500)
             expect(page.locator("#world")).to_have_attribute("data-trace-activity","1.00,1.00,1.00,1.00,1.00,1.00")
-            expect(page.locator("#scope option")).to_have_count(7)
-            page.locator("#scope").select_option("trace-5")
+            expect(page.locator(".trace .remove")).to_have_count(6)
+            page.locator(".trace-trigger").nth(5).click()
             expect(page.locator('.trace[data-trace="5"]')).to_have_attribute("data-selected","true")
-            assert page.locator(".effect-actions").evaluate("e => Array.from(e.children).every(c=>Math.abs(c.getBoundingClientRect().top-e.firstElementChild.getBoundingClientRect().top)<6)")
+            assert page.locator(".effect-actions").evaluate("e => e.scrollWidth <= e.clientWidth+1")
             page.screenshot(path=str(screenshots/"02-six-traces.png"))
             print("PASS six traces, real recording, capacity guard and crystalline construction",flush=True)
             page.locator("#autoScore").click()
             expect(page.locator("#autoScore")).to_have_attribute("aria-pressed","true")
-            expect(page.locator("#autoScore")).to_have_text("авто · вкл")
+            expect(page.locator("#autoScore")).to_have_text("авто")
+            page.locator("#masterScope").click()
+            page.locator("#autoScore").click()
             page.locator("#randomScore").click()
             expect(page.locator("#notice")).to_contain_text("вариация всей музыки")
+            page.locator("#localScope").click()
             expect(page.locator("#effectsPanel")).to_be_visible()
             expect(page.locator("#effects").locator("input[type=range]")).to_have_count(5)
             page.screenshot(path=str(screenshots/"07-effects.png"))
+            page.locator("#extras").evaluate("e=>e.open=true")
+            page.locator("details:has(#sequenceControls)").evaluate("e=>e.open=true")
             expect(page.locator("#traceControls")).to_be_visible()
             expect(page.locator("#effectsPanel")).to_be_visible()
             page.get_by_role("button",name="Гранулярная обработка",exact=True).click()
@@ -186,10 +191,10 @@ def run(url, sample_file):
               const records=await new Promise(ok=>{let r=db.transaction('samples').objectStore('samples').getAll();r.onsuccess=()=>ok(r.result)});
               db.close();
               const last=records.find(r=>r.part===5);
-              return records.every(r=>r.label==='След '+(r.part+1)) && last?.auto===false && last.controls.grain && last.controls.reverse && last.controls.volume===-8 && last.controls.pan===0 && last.controls.rate===1 && last.sequence.note===0 && last.sequence.step===0 &&
+              return records.every(r=>r.label==='След '+(r.part+1)) && last?.auto===true && last.controls.grain && last.controls.reverse && last.controls.volume===-8 && last.controls.pan===0 && last.controls.rate===1 && last.sequence.note===0 && last.sequence.step===0 &&
                 records.filter(r=>r.part!==5).every(r=>!r.auto && !r.controls.grain && r.controls.pan===0);
             }""")
-            page.locator("#scope").select_option("global")
+            page.locator("#masterScope").click()
             expect(page.locator("#autoScore")).to_have_attribute("aria-pressed","true")
             expect(page.locator("#traceControls")).to_be_hidden()
             page.locator("#randomScore").click()
@@ -237,29 +242,26 @@ def run(url, sample_file):
             page.wait_for_timeout(300)
             assert page.evaluate("document.querySelector('#dock').scrollWidth <= document.querySelector('#dock').clientWidth+2")
             expect(page.locator("#record")).to_be_visible()
-            expect(page.locator("#scope")).to_be_visible()
+            expect(page.locator("#masterScope")).to_be_visible()
             assert page.locator("#voiceControls").evaluate("e => e.getBoundingClientRect().width >= e.parentElement.clientWidth - 24")
             assert page.locator("#theme").evaluate("""e => {const cs=getComputedStyle(e);
               const measure=document.createElement('span');measure.textContent=e.options[e.selectedIndex].text;
               measure.style.cssText='position:absolute;visibility:hidden;white-space:nowrap;font:'+cs.font;
               document.body.append(measure);const fits=measure.getBoundingClientRect().width <= e.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight)-5;
               measure.remove();return fits;}""")
-            # The compact native selector must have room for the visible option.
-            assert page.locator("#scope").evaluate("""e => {const cs=getComputedStyle(e);
-              const measure=document.createElement('span');measure.textContent=e.options[e.selectedIndex].text;
-              measure.style.cssText='position:absolute;visibility:hidden;white-space:nowrap;font:'+cs.font;
-              document.body.append(measure);const fits=measure.getBoundingClientRect().width <= e.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight)-12;
-              measure.remove();return fits;}""")
+            assert page.locator("#masterScope").evaluate("e=>e.scrollWidth<=e.clientWidth+1")
             page.locator("#randomScore").click()
             expect(page.locator("#notice")).not_to_be_empty()
             assert page.evaluate("document.querySelector('#notice').getBoundingClientRect().top >= document.querySelector('.navigation').getBoundingClientRect().bottom+4")
             page.screenshot(path=str(screenshots/"04-phone.png"))
-            page.locator("#scope").select_option("trace-5")
+            page.locator(".trace-trigger").nth(5).click()
+            page.locator("#extras").evaluate("e=>e.open=true")
+            page.locator("details:has(#sequenceControls)").evaluate("e=>e.open=true")
             expect(page.locator("#traceControls")).to_be_visible()
             assert page.evaluate("document.querySelector('#dock').scrollWidth <= document.querySelector('#dock').clientWidth+2")
             expect(page.locator("#autoScore")).to_have_attribute("aria-pressed","true")
             page.screenshot(path=str(screenshots/"12-phone-trace.png"))
-            page.locator("#scope").select_option("global")
+            page.locator("#masterScope").click()
             page.locator("#finish").click()
             expect(page.locator("#dock")).to_be_hidden()
             expect(page.locator("#app")).not_to_have_class("entered")
@@ -273,7 +275,7 @@ def run(url, sample_file):
             page.reload(wait_until="domcontentloaded",timeout=90000)
             expect(page.locator("#dock")).to_be_visible()
             expect(page.locator("#count")).to_have_text("6/6")
-            expect(page.locator("#scope option")).to_have_count(7)
+            expect(page.locator(".trace .remove")).to_have_count(6)
             page.evaluate("localStorage.setItem('proxemica.session.v2', String(Date.now()-3600001))")
             # Verify actual normal-motion flight and shader rendering, not only reduced-motion.
             page.set_viewport_size({"width":1280,"height":800})
@@ -285,7 +287,7 @@ def run(url, sample_file):
             assert before!=page.screenshot(), "Intro vortex must visibly move in normal-motion mode"
             expect(page.locator("#dock")).to_be_visible()
             expect(page.locator("#count")).to_have_text("0/6")
-            expect(page.locator("#scope option")).to_have_count(1)
+            expect(page.locator("#localScope")).to_be_disabled()
             if page.locator("#playAll").get_attribute("aria-pressed") != "true":
                 page.locator("#playAll").click()
             expect(page.locator("#playAll")).to_have_attribute("aria-pressed","true")

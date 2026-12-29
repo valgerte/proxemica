@@ -1,3 +1,4 @@
+import { PARTICLE_COLOR } from "./particle-color.js";
 import { createScanCloud, paintReveal, updateScanActivity } from './lidar.js';
 import { architectureGradient } from './palette.js';
 import { createIntroVortex } from './intro-vortex.js';
@@ -145,9 +146,32 @@ export class World{
   }
   makeAtmosphere(){
     const coords=[];
-    for(let i=0;i<92;i++){const a=i*2.399963;const r=12+9*Math.sin(i*12.23)**2;coords.push(Math.cos(a)*r,Math.sin(i*4.73)*8+7,Math.sin(a)*r-6)}
-    const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.Float32BufferAttribute(coords,3));
-    const material=new THREE.PointsMaterial({color:'#d7d9de',size:.062,transparent:true,opacity:.32,depthWrite:false});
+    for(let i=0;i<1800*this.quality;i++){
+      coords.push(Math.sin(i*12.23)*26,Math.sin(i*4.73)*17+7,Math.sin(i*2.39)*14-6);
+    }
+    const geometry=new THREE.BufferGeometry();
+    geometry.setAttribute('position',new THREE.Float32BufferAttribute(coords,3));
+    const material=new THREE.ShaderMaterial({
+      depthWrite:false,transparent:true,uniforms:{time:{value:0}},
+      vertexShader:`
+        uniform float time;
+        varying vec3 v;
+        void main(){
+          float t=time*(.12+.05*sin(position.z))+position.z;
+          v=position+vec3(3.*cos(t+.12*position.y),2.6*sin(t+.2*position.x),2.*sin(t));
+          vec4 mv=modelViewMatrix*vec4(v,1.);
+          gl_Position=projectionMatrix*mv;
+          gl_PointSize=clamp(150./max(5.,-mv.z),2.,6.);
+        }`,
+      fragmentShader:`
+        varying vec3 v;
+        ${PARTICLE_COLOR}
+        void main(){
+          float a=1.-smoothstep(.28,.5,length(gl_PointCoord-.5));
+          gl_FragColor=vec4(pigment(v),a*.68);
+          #include <colorspace_fragment>
+        }`
+    });
     this.atmosphere=new THREE.Points(geometry,material);this.scene.add(this.atmosphere);this.atmosphere.visible=false;
   }
   makeContactShadow(){
@@ -186,7 +210,7 @@ export class World{
   measureStage(){
     // Frame the architecture in the area above the permanent dock, not underneath it.
     // The optional detail tray deliberately overlays the stage without changing camera scale.
-    const dockGrid=document.querySelector(".dock-grid"),header=document.querySelector(".topbar");
+    const dockGrid=document.querySelector("#dock"),header=document.querySelector(".topbar");
     const dockTop=this.entered?(dockGrid?.getBoundingClientRect().top||innerHeight-100):innerHeight;
     const top=this.entered?Math.max(58,header?.getBoundingClientRect().bottom||58):0;
     this.stageHeight=Math.max(150,dockTop-top);const stageCenter=(top+dockTop)/2;
@@ -241,7 +265,10 @@ export class World{
       const pulse=this.sounding.has(part.trace)?Math.max(.24,this.sampleLevel):0;
       if(updateScanActivity(part,active,pulse,dt,this.reduce))this.dirty=true;
     }
-    if(!this.reduce&&this.entered&&this.sounding.size>0)this.dirty=true;
+    if(this.entered && this.atmosphere){
+      this.atmosphere.material.uniforms.time.value=this.reduce?0:time;
+      if(!this.reduce)this.dirty=true;
+    }
     if(signalDistance(this.signal,this.signalTarget)>.005){this.signal.lerp(this.signalTarget,1-Math.exp(-dt*5));this.dirty=true;}
     const aspect=this.camera.aspect;
     const scale=Math.max(1,innerHeight/(this.stageHeight??innerHeight)*.71, .86/aspect);

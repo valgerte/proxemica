@@ -8,6 +8,7 @@ export const EFFECTS=[
 ];
 export default function QuickEffects({controls,local,disabled,onChange}){
   return <div className="quick-effects">
+    {!local && <label className="effect gain">громкость<output>{Math.round(controls.volume)} дБ</output><input aria-label="громкость всей музыки" type="range" min="-24" max="0" value={controls.volume} onChange={e=>onChange("volume",e.target.valueAsNumber)}/></label>}
     {EFFECTS.map(([key,label,min,max,step,enabled])=>{
       const hi=local?max:key==="delay"?.5:key==="reverb"?.65:max;
       const lo=!local&&key==="filter"?300:min;

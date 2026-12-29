@@ -1,3 +1,4 @@
+import { PARTICLE_COLOR } from "./particle-color.js";
 import * as THREE from 'three';
 import { MeshSurfaceSampler } from 'three/addons/math/MeshSurfaceSampler.js';
 import { GRADIENT_GLSL } from './palette.js';
@@ -67,7 +68,7 @@ export function createScanCloud(meshes, pixelRatio = 1, gradient = null, quality
         vec3 drift=vec3(sin(aVariation.x*17.0),cos(aVariation.y*24.0),sin(aVariation.w*27.0));
         p+=drift*(1.0-activity)*(.22+.34*aVariation.y)*eased;
         float wave=sin(time*2.9+position.y*.7+position.z*.28);
-        p+=aNormal*(.035*audio.x+.20*pulse)*wave*eased;
+        p+=aNormal*(.024+.035*audio.x+.20*pulse)*wave*eased;
         vShade=.5+.5*dot(normalize(aNormal),normalize(vec3(-.6,.85,.55)));
         vLock=eased;
         float settle=smoothstep(.005,.055,travel);
@@ -81,6 +82,7 @@ export function createScanCloud(meshes, pixelRatio = 1, gradient = null, quality
         gl_PointSize=clamp((77.0/max(4.0,-mv.z))*(.8+aVariation.z*.9),1.65,3.7)*pixelRatio*(.75+.25*activity+inFlight*.35+highlight*.16+pulse*.26+vGlow*.5);
       }`,
     fragmentShader:`
+      ${PARTICLE_COLOR}
       uniform sampler2D gradient;
       uniform float progress,highlight,activity,pulse;
       uniform vec4 audio;
@@ -96,13 +98,8 @@ export function createScanCloud(meshes, pixelRatio = 1, gradient = null, quality
         float halo=exp(-dot(q,q)*11.0)*vGlow*.23;
         float a=(mix(circle,square,facet)+halo)*vAlpha;
         if(a<.018)discard;
-        vec3 color=texture2D(gradient,architectureUV(vTarget)).rgb;
-        // The source pastel gradient remains recognizable, with directional
-        // shading to make the cloud readable on the pale background.
-        color*=.48+.34*vShade+.12*vVariation.y+.10*pulse;
-        color=mix(color,vec3(.39,.24,.31),.10);
-        color=mix(color,vec3(dot(color,vec3(.299,.587,.114))),.3*(1.0-activity));
-        gl_FragColor=vec4(color,a);
+        vec3 color=pigment(vTarget)*(.79+.20*vShade+.12*vVariation.y+.10*pulse);
+        gl_FragColor=vec4(color,a*(.76+.24*activity));
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`

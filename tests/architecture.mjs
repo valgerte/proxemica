@@ -55,8 +55,8 @@ const png=readFileSync(new URL('../src/textures/architecture-gradient.png',impor
 assert.equal(png.readUInt32BE(16),760);assert.equal(png.readUInt32BE(20),434);
 assert.ok(GRADIENT_GLSL.includes('architectureUV'));
 const intro=createIntroVortex(null,1,.5);
-assert.equal(intro.geometry.attributes.position.count,2200);
-assert.equal(intro.geometry.attributes.aOrbit.count,2200);
+assert.equal(intro.geometry.attributes.position.count,14250);
+assert.equal(intro.geometry.attributes.aOrbit.count,14250);
 assert.ok(intro.material.vertexShader.includes('theta')&&intro.material.uniforms.opacity.value===1);
 intro.geometry.dispose();intro.material.dispose();
 console.log("PASS six ordered construction states, independent removal, flight origins, local growth, persistent scan, independent activation, hidden picking geometry, source gradient, manual exit");

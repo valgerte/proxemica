@@ -6,7 +6,7 @@ const RANGES = [
   ["pitch","Высота",-12,12,1," пт"],
 ];
 
-export default function TraceControls({ trace, onControl, onDelete }) {
+export default function TraceControls({ trace, onControl }) {
   return <div className="trace-controls">
     {RANGES.map(([key,label,min,max,step,unit]) => {
       const value = trace.controls[key];
@@ -18,7 +18,7 @@ export default function TraceControls({ trace, onControl, onDelete }) {
     })}
     <div className="trace-actions">
       {[["grain","Гранулы","Гранулярная обработка"],["reverse","Реверс","Обратное воспроизведение"]].map(([key,label,title]) => <button type="button" key={key} aria-pressed={trace.controls[key]} aria-label={title} onClick={() => onControl(key,!trace.controls[key])}>{label}</button>)}
-      <button type="button" className="delete-trace" onClick={onDelete}>Удалить след</button>
+
     </div>
   </div>;
 }

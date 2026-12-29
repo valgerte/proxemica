@@ -1,7 +1,7 @@
 import React from "react";
 import { PARTS } from "./scene.js";
 import { TRACE_THEMES } from "./themes.js";
-export default function SampleList({samples,selectedId,isPlaying,isSounding,getLevel,recording,hovered,onSelect,onToggle,onHover}){
+export default function SampleList({samples,selectedId,isPlaying,isSounding,getLevel,recording,hovered,onDelete,onSelect,onToggle,onHover}){
   const next=PARTS.findIndex((_,part)=>!samples.some(s=>s.part===part));
   return PARTS.map((part,index)=>{
     const sample=samples.find(s=>s.part===index),active=sample&&isPlaying(sample.id);
@@ -14,7 +14,8 @@ export default function SampleList({samples,selectedId,isPlaying,isSounding,getL
         <span className="trace-index">{String(index+1).padStart(2,"0")}</span>
         <span className="trace-wave" aria-hidden="true" style={{"--wave-level":sample&&active?Math.max(.35,Math.min(1,(getLevel(sample.id)+60)/40)):.35}}><i/><i/><i/><i/><i/></span>
       </button>
-      {sample?<button type="button" className="trace-label" title={active?"Выключить звук":"Включить звук"} aria-label={`${sample.label}: ${active?"выключить":"включить"}`} aria-pressed={!!active} onClick={()=>onToggle(sample)}>{active?"вкл":"выкл"}</button>:<span className="trace-label" title={part}>{recording&&index===next?"Запись":TRACE_THEMES[index].name}</span>}
+      {sample?<button type="button" className="trace-label" title={active?"Выключить звук":"Включить звук"} aria-label={`${sample.label}: ${active?"выключить":"включить"}`} aria-pressed={!!active} onClick={()=>onToggle(sample)}>{TRACE_THEMES[index].name}</button>:<span className="trace-label" title={part}>{recording&&index===next?"Запись":TRACE_THEMES[index].name}</span>}
+      {sample && <button className="remove" aria-label={`удалить след ${index+1}`} title="удалить след" onClick={()=>onDelete(sample)}>×</button>}
     </div>;
   });
 }

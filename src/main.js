@@ -11,7 +11,7 @@ import { World, PARTS } from "./scene.js";
 import { SoundEngine } from "./audio.js";
 import { createComposition } from "./composition.js";
 import { createCapture } from "./capture.js";
-import { assignPart, restoreSamples, normalizeSequence, defaults } from "./sample-data.js";
+import { randomizeTrace, assignPart, restoreSamples, normalizeSequence, defaults } from "./sample-data.js";
 import * as db from "./store.js";
 import { MAX_TRACES, createSession } from "./session.js";
 
@@ -86,24 +86,18 @@ function syncTransport() {
   $("playAll").setAttribute("aria-pressed", String(running));
   $("playAll").setAttribute("aria-label", running ? "Остановить" : "Воспроизвести");
   $("playAll").disabled = starting;
-  $("randomScore").toggleAttribute("data-pending",globalPending);
-  $("autoScore").setAttribute("aria-pressed",String(globalAuto));
-  $("autoScore").textContent=globalAuto?"авто · вкл":"авто";
-  $("autoScore").title=globalAuto?"выключить автоматическое развитие всей музыки (A)":"включить автоматическое развитие всей музыки (A)";
-  $("randomScore").title="одна новая вариация всей музыки со следующего цикла (V)";
-  const chooser=$("scope");
-  const parts=samples.map(s=>s.part).sort((a,b)=>a-b);
-  const choices=parts.join(",");
-  if(chooser.dataset.parts!==choices){
-    chooser.replaceChildren(new Option("вся музыка","global"),...parts.map(part=>new Option("след "+String(part+1).padStart(2,"0"),"trace-"+part)));
-    chooser.dataset.parts=choices;
-  }
-  chooser.value = scope==="local"&&selected?"trace-"+selected.part:"global";
-  $("resetScope").disabled = scope === "local" && !selected;
+  const local = scope === "local" && selected;
+  $("randomScore").toggleAttribute("data-pending", !local && globalPending);
+  $("autoScore").setAttribute("aria-pressed", String(local ? selected.auto : globalAuto));
+  $("masterScope").setAttribute("aria-pressed",String(!local));
+  $("localScope").setAttribute("aria-pressed",String(Boolean(local)));
+  $("localScope").disabled = !samples.length;
+  const target = selected ?? samples.at(-1);
+  $("localScope").textContent = target ? "след 0"+(target.part+1) : "след";
   renderEffects();
   renderTraceControls(); renderSequence();
 }
-async function clearSession() {
+async function clearSession(manual=false) {
   if (expiring) return;
   expiring = true;
   try {
@@ -117,13 +111,14 @@ async function clearSession() {
     engine?.setMaster(liveSettings.master);
     world?.wide(false);
     syncScene(); syncTransport(); render();
-    notify("Сессия истекла. Следы очищены.");
+    session.restart();
+    notify(manual?"следы очищены":"сессия истекла. следы очищены");
   } catch (error) { notify("Не удалось очистить локальное хранилище."); console.error(error); }
   finally { expiring = false; render(); }
 }
 async function checkSession({ force = false } = {}) {
   if (!session.expired) return true;
-  if (!force && (composition || starting || saving || capture.state !== "idle" || pending)) return false;
+  if (!force && (starting || saving || capture.state !== "idle" || pending)) return false;
   await clearSession(); return false;
 }
 function touch() {
@@ -216,12 +211,27 @@ document.querySelector(".brand").onclick = event => {
   event.preventDefault();
   if(entered){$("finish").click();}else enterInstrument(true);
 };
+function changeTrace(variation) {
+  if(scope !== "local" || !selected) return false;
+  if(variation) {
+    const next = randomizeTrace(selected);
+    next.sequence.step %= liveSettings.length;
+    selected.controls = {...next.controls,pitchOn:true};
+    selected.sequence = next.sequence;
+  } else selected.auto = !selected.auto;
+  engine.update(selected);
+  persist(selected);
+  render();
+  return true;
+}
 function queueRandom() {
+  if(changeTrace(true)) return;
   globalPending = true; composition?.randomize();
   notify(composition ? "вариация всей музыки со следующего цикла" : "вариация всей музыки при запуске");
   syncTransport();
 }
 function toggleAuto() {
+  if(changeTrace(false)) return;
   globalAuto = !globalAuto; composition?.setAuto(globalAuto);
   notify(globalAuto?"авто: вся музыка развивается сама":"авто выключено");
   syncTransport();
@@ -229,10 +239,10 @@ function toggleAuto() {
 $("randomScore").onclick = queueRandom;
 $("autoScore").onclick = toggleAuto;
 $("playAll").onclick = () => composition ? stopScore() : play();
-$("scope").onchange = () => {
-  const value=$("scope").value;
-  if(value==="global"){scope="global";selected=null;render();}
-  else {const trace=samples.find(s=>"trace-"+s.part===value);if(trace)select(trace);}
+$("masterScope").onclick = () => { scope="global"; render(); };
+$("localScope").onclick = () => { if(samples.length) select(selected ?? samples.at(-1)); };
+$("emptyAll").onclick = () => {
+  if(samples.length && confirm("удалить все записи и начать заново?")) void clearSession(true);
 };
 $("resetScope").onclick = () => {
   if (scope === "local" && selected) {
@@ -272,7 +282,6 @@ function renderVoiceControls(){
     const id=button.dataset.voice,muted=channelMutes[id];
     button.setAttribute("aria-pressed",String(!muted));
     button.setAttribute("aria-label",(muted?"Включить":"Выключить")+" голос: "+button.querySelector("span").textContent);
-    button.querySelector(".voice-state").textContent=muted?"выкл":"вкл";
     const db=muted?-60:Math.max(-60,snapshot?.levels[id]??-60);
     button.querySelector("meter").value=db;
     button.dataset.sounding=String(!muted&&db>-45);
@@ -326,10 +335,10 @@ function renderSequence() {
 }
 function renderTraceControls() {
   const trace=scope==="local"?selected:null;
-  $("traceControls").hidden=!trace;
+   $("extras").hidden=!trace;
   traceRoot.render(trace?createElement(TraceControls,{trace,
     onControl:(key,value)=>{trace.controls[key]=value;if(key==="pitch")trace.controls.pitchOn=true;engine.update(trace);persist(trace);renderTraceControls();renderEffects();},
-    onDelete:()=>void deleteSample(trace),
+
   }):null);
 }
 
@@ -355,11 +364,11 @@ function isTraceSounding(sample) {
 }
 function renderSamples() {
   sampleRoot.render(createElement(SampleList,{
-    samples,selectedId:selected?.id,hovered:hoveredTrace,recording:recordingState==="recording",
+    samples,selectedId:scope==="local"?selected?.id:null,hovered:hoveredTrace,recording:recordingState==="recording",
     isPlaying:id=>samples.find(s=>s.id===id)?.enabled!==false,
     getLevel:id=>engine?.traceLevel(id)??-90,
     isSounding:isTraceSounding,
-    onSelect:sample=>select(sample),onToggle:toggleTrace,
+    onDelete:sample=>void deleteSample(sample),onSelect:sample=>select(sample),onToggle:toggleTrace,
     onHover:part=>{hoveredTrace=part;world?.setHover(part);renderSamples();}
   }));
 }
@@ -375,6 +384,7 @@ async function deleteSample(sample) {
   deleting.add(sample.id);
   try {
     await db.remove(sample.id);
+    composition?.cancelTrace(sample.id);
     engine.delete(sample.id);
     samples = samples.filter((item) => item.id !== sample.id);
     syncScene();
@@ -413,6 +423,7 @@ function captureUI(state, seconds = 0) {
   recordingState=state;renderSamples();
   $("record").classList.toggle("recording", state === "recording");
   $("record").disabled = importing || expiring || samples.length >= MAX_TRACES || state === "permission" || state === "processing";
+  $("emptyAll").disabled = !samples.length || saving || importing || expiring || state !== "idle";
   $("import").disabled = importing || expiring || samples.length >= MAX_TRACES || state !== "idle";
   $("record").querySelector("span").textContent =
     state === "recording" ? "завершить запись · " + seconds + " с" :
@@ -515,12 +526,7 @@ try {
   const records = await db.all();
   samples = restoreSamples(records);
   if (samples.length < records.length) { await db.clear(); for (const sample of samples) await db.put(sample); }
-  for(const sample of samples){
-    if(sample.auto||sample.sequence.probability!==1||sample.sequence.density!==.5){
-      sample.auto=false;sample.sequence.probability=1;sample.sequence.density=.5;
-      await db.update(sample);
-    }
-  }
+
 } catch {
   notify("локальное хранилище недоступно. разреши хранение данных для этого сайта");
 } finally {
@@ -528,7 +534,7 @@ try {
   syncScene();
   render();
   booted=true;
-  introTimer=setTimeout(()=>enterInstrument(),matchMedia("(prefers-reduced-motion: reduce)").matches?850:1900);
+  introTimer=setTimeout(()=>enterInstrument(),matchMedia("(prefers-reduced-motion: reduce)").matches?850:5450);
 }
 function renderBeat(frame){
   $("position").textContent=frame?"такт "+(Math.floor(frame.step/8)+1)+" · шаг "+(frame.step+1):"остановлено";
@@ -539,7 +545,7 @@ const debugTimer=setInterval(()=>{
   world?.setSignal(composition?engine?.levels():null,samples.filter(isTraceSounding).map(s=>s.part));
 },150);
 const expiryTimer=setInterval(()=>{if(samples.length) void checkSession();},15000);
-document.addEventListener("visibilitychange",()=>{if(!document.hidden) void checkSession();});
+document.addEventListener("visibilitychange",()=>{if(document.hidden) void checkSession(); else if(samples.length && session.expired && !saving && !pending && capture.state==="idle") void checkSession({force:true});});
 document.addEventListener("click",event=>{if(entered && event.isTrusted && event.target.closest("button") && !event.target.closest("#view")) touch();});
 document.addEventListener("change",event=>{if(entered && event.isTrusted) touch();});
 window.addEventListener("pagehide", (event) => {

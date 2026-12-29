@@ -31,28 +31,28 @@ export default function App(){
               <div className="beat-info"><span id="position">такт 1 · шаг 1</span></div>
               <label className="tempo-control" htmlFor="tempo">темп <output id="tempoValue">66</output><input id="tempo" type="range" min="48" max="120" step="1" defaultValue="66" aria-label="Темп композиции"/></label>
             </div>
-            <div id="sequenceControls"/>
+            <details><summary>ритм</summary><div id="sequenceControls"/></details>
           </section>
           <section id="library" className="dock-section" aria-label="Звуковые следы">
             <div className="capture">
               <button id="record" className="primary"><b className="record-dot" aria-hidden="true"/><span>принести звук</span></button>
               <button id="import">импорт</button><span id="count" aria-label="Занятые позиции">0/6</span>
-              <input id="file" type="file" accept="audio/*" hidden/>
+              <button id="emptyAll" type="button">очистить всё</button><input id="file" type="file" accept="audio/*" hidden/>
             </div>
             <div id="samples"></div>
           </section>
           <section className="dock-section voice-section" aria-label="Голоса композиции">
-            <div className="voice-head"><span className="voice-label">голоса</span><div className="global-actions" aria-label="Вариации всей музыки"><button id="randomScore" type="button" title="Новая вариация со следующего цикла (V)" aria-label="Случайная вариация">случайно</button>
-              <button id="autoScore" type="button" aria-pressed="false" title="Автоматизация (A)">авто</button></div></div>
-            <div id="voiceControls">{VOICE_IDS.map(id=><button key={id} type="button" className="voice-button" data-voice={id} aria-pressed="true" aria-label={`Выключить голос: ${TRACK_LABELS[id]}`}><span>{TRACK_LABELS[id]}</span><span className="voice-state">вкл</span><meter min={-60} max={0} value={-60} aria-label={`Уровень: ${TRACK_LABELS[id]}`}/></button>)}</div>
+
+            <div id="voiceControls">{VOICE_IDS.map(id=><button key={id} type="button" className="voice-button" data-voice={id} aria-pressed="true" aria-label={`Выключить голос: ${TRACK_LABELS[id]}`}><span>{TRACK_LABELS[id]}</span><meter min={-60} max={0} value={-60} aria-label={`Уровень: ${TRACK_LABELS[id]}`}/></button>)}</div>
           </section>
           <section id="effectsPanel" className="dock-section effect-section" aria-label="Обработка звука">
             <div className="effect-actions">
-              <select id="scope" aria-label="Область управления"><option value="global">вся музыка</option></select>
+              <button id="masterScope">вся музыка</button><button id="localScope">след</button>
+              <button id="randomScore" title="случайная вариация (V)">случайно</button><button id="autoScore" title="автоматизация (A)">авто</button>
               <button id="resetScope" type="button">сброс</button>
             </div>
             <div id="effects"></div>
-            <div id="traceControls" hidden/>
+            <details id="extras" hidden><summary>параметры следа</summary><div id="traceControls"/></details>
           </section>
         </div>
       </footer>
