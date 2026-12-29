@@ -1,4 +1,3 @@
-@import url("https://fonts.googleapis.com/css2?family=Geologica:wght@400&family=Golos+Text:wght@400..700&display=swap");
 
 html {
   text-transform: lowercase;
@@ -72,3 +71,35 @@ header nav button {
 #mute svg { width: 1.25em; height: 1.25em; }
 #mute .sound-off, #mute[aria-pressed="true"] .sound-on { display: none; }
 #mute[aria-pressed="true"] .sound-off { display: inline; }
+
+/* The score controls are part of the existing transport, not a new panel. */
+#autoScore[aria-pressed="true"], #randomScore[data-pending="true"] {
+  color: #593b43;
+  background: #faebe2d9;
+  box-shadow: inset 0 0 0 1px #a15c6d55;
+}
+#randomScore, #autoScore { white-space: nowrap; min-height: 40px; }
+@media (max-width: 800px) {
+  footer { justify-content: center; column-gap: 8px; }
+  .transport, .capture { flex-wrap: wrap; justify-content: center; }
+  #randomScore, #autoScore { padding-inline: 9px; }
+}
+
+/* Keep controls accessible when the viewport is short or the library is open. */
+#editor { max-height: calc(100dvh - 220px); overflow-y: auto; }
+@media (max-width: 800px) {
+  #editor { top: 98px; max-height: calc(100dvh - 230px); }
+  #app:has(#editor:not(.hidden)) #library { display: none; }
+}
+
+
+#playAll .play-icon {
+  display: inline-block;
+  vertical-align: middle;
+  margin: 0;
+  width: 0;
+  height: 0;
+  border-top: 5px solid transparent;
+  border-bottom: 5px solid transparent;
+  border-left: 8px solid currentColor;
+}
