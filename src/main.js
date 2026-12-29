@@ -8,6 +8,7 @@ import { generateProfile } from "./performance.js";
 import { World, PARTS } from "./scene.js";
 import { SoundEngine } from "./audio.js";
 import { createComposition } from "./composition.js";
+import { createTransportModes } from "./transport-modes.js";
 import { createCapture } from "./capture.js";
 import { assignPart, restoreSamples } from "./sample-data.js";
 import * as db from "./store.js";
@@ -25,8 +26,7 @@ let exterior = false;
 let composition;
 let starting = false;
 let playbackRequest = 0;
-let autoEnabled = false;
-let randomPending = false;
+const modes = createTransportModes();
 const deleting = new Set();
 const channelMutes = Object.fromEntries(TRACK_IDS.map((id) => [id, false]));
 let liveSettings;
@@ -69,9 +69,20 @@ function syncScene() {
 function syncTransport() {
   $("playAll").setAttribute("aria-pressed", String(Boolean(composition)));
   $("playAll").disabled = starting;
-  $("randomScore").toggleAttribute("data-pending", randomPending);
-  if (randomPending) $("randomScore").dataset.pending = "true";
-  $("autoScore").setAttribute("aria-pressed", String(autoEnabled));
+  const { auto, recurring, pending } = modes.state;
+  const randomButton = $("randomScore");
+  randomButton.toggleAttribute("data-pending", pending);
+  if (pending) randomButton.dataset.pending = "true";
+  if (auto) {
+    randomButton.setAttribute("aria-pressed", String(recurring));
+    randomButton.title = recurring ? "Выключить автоматический рандом (R)" : "Случайная вариация в каждой секвенции (R)";
+    randomButton.setAttribute("aria-label", "Автоматический рандом");
+  } else {
+    randomButton.removeAttribute("aria-pressed");
+    randomButton.title = "Новая вариация с начала следующей секвенции (R)";
+    randomButton.setAttribute("aria-label", "Случайная вариация");
+  }
+  $("autoScore").setAttribute("aria-pressed", String(auto));
 }
 
 async function play() {
@@ -84,10 +95,11 @@ async function play() {
     if (request !== playbackRequest) return;
     engine.setSamplesTrim(liveSettings.trims.samples);
     engine.beginScore();
+    const { auto, recurring, pending } = modes.state;
     composition = createComposition(engine.limiter, {
-      auto: autoEnabled, randomPending, exterior, parts: occupiedParts().length, live: liveSettings,
+      auto, autoRandom: recurring, randomPending: pending, exterior, parts: occupiedParts().length, live: liveSettings,
       getSamples: () => samples.filter((sample) => !deleting.has(sample.id) && engine.has(sample.id)),
-      onVariation: () => { randomPending = false; syncTransport(); },
+      onVariation: () => { modes.applied(); syncTransport(); },
       onSampleStep: (event, frame, time) => engine.playAt(event, frame, time),
       onSampleModulation: (frame, time) => engine.modulate(frame, time),
     });
@@ -101,6 +113,7 @@ async function play() {
         notify("некоторые записи не удалось прочитать. музыка остаётся доступна");
     });
   } catch (error) {
+    if (request !== playbackRequest) return;
     engine.stop();
     composition?.stop();
     composition = undefined;
@@ -136,16 +149,25 @@ $("enter").onclick = () => {
 };
 
 function queueRandom() {
-  if (randomPending) return;
-  randomPending = true;
-  composition?.randomize();
+  const action = modes.pressRandom();
+  if (action.type === "none") return;
+  if (action.type === "once") {
+    composition?.randomize();
+    notify(composition ? "вариация с первого шага следующей секвенции" : "вариация при запуске");
+  } else {
+    composition?.setAutoRandom(action.enabled);
+    notify(action.enabled ? "рандом + авто · новая вариация каждые 16 шагов" : "автоматический рандом выключен");
+  }
   syncTransport();
-  notify(composition ? "вариация с первого шага следующей секвенции" : "вариация при запуске");
+  renderPerformance();
 }
 function toggleAuto() {
-  autoEnabled = !autoEnabled;
-  composition?.setAuto(autoEnabled);
+  const { auto, recurring } = modes.pressAuto();
+  composition?.setAuto(auto);
+  composition?.setAutoRandom(recurring);
   syncTransport();
+  renderPerformance();
+  if (recurring) notify("рандом + авто · новая вариация каждые 16 шагов");
 }
 $("randomScore").onclick = queueRandom;
 $("autoScore").onclick = toggleAuto;
@@ -172,7 +194,7 @@ function renderDebug() {
     snapshot: { ...snapshot, levels, muted: channelMutes },
     onClose: () => toggleDebug(false),
     onMute: setChannelMute,
-    playing: Boolean(composition), loading: starting, auto: autoEnabled, pending: randomPending,
+    playing: Boolean(composition), loading: starting, ...modes.state,
     total: samples.length, parts: occupiedParts().length, exterior, capture: capture.state,
   }));
 }
@@ -214,7 +236,7 @@ function renderPerformance() {
   const frame = composition?.snapshot().frame ?? null;
   performanceRoot.render(createElement(PerformancePanel, {
     settings: liveSettings, frame, generatedFallback, playing: Boolean(composition),
-    mutes: channelMutes, onClose: () => togglePerformance(false),
+    mutes: channelMutes, autoRandom: modes.state.recurring, onClose: () => togglePerformance(false),
     onPatternStep: (id, step, base) => setLiveSettings({
       ...liveSettings, patterns: { ...liveSettings.patterns, [id]: togglePatternStep(liveSettings.patterns[id], base, step) },
     }),
