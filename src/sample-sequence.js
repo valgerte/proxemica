@@ -38,3 +38,11 @@ export function sampleMix(controls, event, frame, auto = false) {
     resonance: controls.resonanceOn===false?.1:(controls.resonance??.7),
   };
 }
+
+// An explicit re-enable joins on the nearest musical step, never waits an
+// entire cycle. It uses the same sequence and gain limits as an ordinary event.
+export function reentryEvent(sample,step,length,stepSeconds,occupiedCount=1){
+  if(!sample||sample.enabled===false||step<0||step>=length)return null;
+  const seq=normalizeSequence(sample.sequence);
+  return {id:sample.id,part:sample.part,step,repeat:false,seq,seconds:Math.min(seq.duration,(length-step)*stepSeconds,1.65),gain:-Math.max(0,occupiedCount-1)*.45,reentry:true};
+}

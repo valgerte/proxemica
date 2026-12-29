@@ -1,3 +1,4 @@
+import { stateFor } from "./themes.js";
 // The interface and the score share one validated, serialisable control model.
 // A null row belongs to the generator; an array (even empty) belongs to the player.
 export const STEP_COUNT = 16;
@@ -19,19 +20,20 @@ export function normalizePattern(value) {
 }
 export function normalizeLiveSettings(value = {}) {
   const clean = value && typeof value === "object" ? value : {};
+  const base=stateFor(clean.preset).settings;
   return {
-    density: bounded(clean.density, 0, 1, 0.5),
-    bpm: bounded(clean.bpm, 48, 120, 66),
+    density: bounded(clean.density, 0, 1, base.density),
+    bpm: bounded(clean.bpm, 48, 120, base.bpm),
     length: [8,12,16].includes(clean.length) ? clean.length : 16,
     preset: ["silence","refraction","breathing","echoes","crystallization"].includes(clean.preset) ? clean.preset : "breathing",
     pitch: Math.round(bounded(clean.pitch,-12,12,0)),
-    duration: bounded(clean.duration,0.2,1.8,1),
-    probability: bounded(clean.probability,0,1,1),
-    master: {...Object.fromEntries(["panOn","filterOn","resonanceOn","delayOn","reverbOn"].map(k=>[k,clean.master?.[k]!==false])),...Object.fromEntries(Object.entries({volume:[-24,0,-4],pan:[-1,1,0],filter:[300,18000,18000],resonance:[0.2,8,0.7],delay:[0,0.5,0],reverb:[0,0.65,0]}).map(([k,[lo,hi,def]])=>[k,bounded(clean.master?.[k],lo,hi,def)]))},
+    duration: bounded(clean.duration,0.2,1.8,base.duration),
+    probability: bounded(clean.probability,0,1,base.probability),
+    master: {...Object.fromEntries(["panOn","filterOn","resonanceOn","delayOn","reverbOn"].map(k=>[k,clean.master?.[k]!==false])),...Object.fromEntries(Object.entries({volume:[-24,0,-4],pan:[-1,1,0],filter:[300,18000,18000],resonance:[0.2,8,0.7],delay:[0,0.5,0],reverb:[0,0.65,0]}).map(([k,[lo,hi,def]])=>[k,bounded(clean.master?.[k],lo,hi,base.master[k]??def)]))},
     depths: Object.fromEntries(["pan", "filter", "drift"].map((id) =>
       [id, bounded(clean.depths?.[id], 0, 1, 1)])),
     autoRhythm: typeof clean.autoRhythm === "boolean" ? clean.autoRhythm : false,
-    trims: Object.fromEntries(TRACK_IDS.map((id) => [id, bounded(clean.trims?.[id], -24, 0, 0)])),
+    trims: Object.fromEntries(TRACK_IDS.map((id) => [id, bounded(clean.trims?.[id], -24, 0, base.trims[id]??0)])),
     patterns: Object.fromEntries(VOICE_IDS.map((id) => [id, normalizePattern(clean.patterns?.[id])])),
   };
 }

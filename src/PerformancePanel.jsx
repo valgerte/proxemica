@@ -119,8 +119,8 @@ export default function PerformancePanel({
                 <ControlRange label={`Уровень: ${TRACK_LABELS[id]}`} value={settings.trims[id]}
                   min={-24} max={0} step={1} format={(value) => `${value} дБ`}
                   onChange={(value) => onTrim(id, value)} />
-                <button type="button" aria-pressed={mutes[id]} onClick={() => onMute(id, !mutes[id])}
-                  aria-label={`выключить: ${TRACK_LABELS[id]}`}>Выкл.</button>
+                <button type="button" aria-pressed={!mutes[id]} onClick={() => onMute(id, !mutes[id])}
+                  aria-label={`${mutes[id]?"Включить":"Выключить"}: ${TRACK_LABELS[id]}`}>{mutes[id]?"выкл":"вкл"}</button>
               </div>
             ))}
           </section>

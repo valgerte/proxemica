@@ -2,9 +2,10 @@ import * as Tone from "tone";
 import { sampleWindow } from "./performance.js";
 import { sampleMix } from "./sample-sequence.js";
 import { levelOf } from "./mixer.js";
+import { TRACE_THEMES, traceMotif } from "./themes.js";
 
 class SampleChannel {
-  constructor(buffer, output, space, controls) {
+  constructor(buffer, output, space, controls, measure=false) {
     this.player = new Tone.Player(buffer);
     this.filter = new Tone.Filter({frequency:controls.filter,type:"lowpass",Q:controls.resonance??.7});
     this.delay = new Tone.FeedbackDelay(0.45, 0.25);
@@ -14,8 +15,9 @@ class SampleChannel {
     this.volume = new Tone.Volume(controls.volume);
     this.player.chain(this.filter, this.delay, this.pan, this.volume);
     this.grains = new Tone.GrainPlayer({url:buffer,grainSize:.16,overlap:.04}).connect(this.filter);
-    this.theme = new Tone.Synth({oscillator:{type:"sine"},volume:-19,envelope:{attack:.06,decay:.35,sustain:.12,release:.7}}).connect(this.filter);
+    this.theme = new Tone.PolySynth({voice:Tone.Synth,maxPolyphony:4,options:{oscillator:{type:"sine"},volume:-10,envelope:{attack:.025,decay:.19,sustain:.3,release:.22}}}).connect(this.filter);
     this.gate = new Tone.Gain(1); this.volume.connect(this.gate); this.gate.fan(this.dry,this.space);
+    if(measure){this.meter=new Tone.Meter({channelCount:2,smoothing:.5});this.gate.connect(this.meter);}
     this.player.playbackRate = controls.rate;
     this.player.loop = controls.loop;
     this.delay.wet.value = controls.delay;
@@ -30,7 +32,7 @@ class SampleChannel {
     this.volume.volume.setTargetAtTime(c.volume, time, 0.09);
   }
   dispose() {
-    [this.theme, this.grains, this.player, this.filter, this.delay, this.pan, this.volume, this.gate, this.dry, this.space].forEach((node) => node.dispose());
+    [this.theme, this.grains, this.player, this.filter, this.delay, this.pan, this.volume, this.gate, this.dry, this.space,this.meter].forEach((node) => node?.dispose());
   }
 }
 
@@ -98,14 +100,13 @@ export class SoundEngine {
     const preview = new SampleChannel(buffer, this.previewBus, this.previewSpace, controls);
     let score;
     try {
-      score = new SampleChannel(buffer, this.scoreBus, this.scoreSpace, controls);
+      score = new SampleChannel(buffer, this.scoreBus, this.scoreSpace, controls,true);
     } catch (error) {
       preview.dispose();
       throw error;
     }
     const voice = { preview, score, duration: buffer.duration, controls, buffer, enabled: token.sample.enabled !== false, auto: Boolean(token.sample.auto) };
-    score.theme.oscillator.type = ["sine","triangle","sine","triangle","sine","triangle"][token.sample.part] ?? "sine";
-    score.theme.envelope.attack = .035 + token.sample.part*.025;
+    score.theme.set({oscillator:{type:TRACE_THEMES[token.sample.part]?.wave??"sine"},envelope:{attack:.018 + token.sample.part*.008}});
     this.voices.set(id, voice);
     this.update(token.sample);
     return buffer.duration;
@@ -185,13 +186,11 @@ export class SoundEngine {
     const offset=Math.min(voice.duration*.8,Math.max(0,voice.duration*c.offset));
     const duration=Math.min(window.sourceSeconds, c.loop?window.sourceSeconds:Math.max(.001,voice.duration-offset));
     player.start(time,offset,granular?duration/c.rate:duration);
-    const themeNotes=["C4","E4","G4","A4","D4","F4"];
-    const midi=Tone.Frequency(themeNotes[event.part]).toMidi()+(event.seq?.note??0)+(event.seq?.octave??0)*12;
-    const legal=[0,2,4,5,7,9,11];
-    const aligned=legal.includes((midi%12+12)%12)?midi:midi-1;
-    const note=Tone.Frequency(aligned+frame.live.pitch+(frame.profile.noteShift??0),"midi").toFrequency();
-    voice.score.theme.triggerAttackRelease(note, Math.min(.55,event.seconds),time,.28);
-    this.active.set(event.id, { event, until: time + window.audibleSeconds });
+    const motif=traceMotif(event.part,event.seq,frame.live.pitch+(frame.profile.noteShift??0),event.seconds);
+    // The sample and original motif share this trace's own effect chain and
+    // mute gate. No other trace is affected by its switch.
+    for(const n of motif)voice.score.theme.triggerAttackRelease(Tone.Frequency(n.midi,"midi").toFrequency(),n.duration,time+n.onset,n.velocity);
+    this.active.set(event.id, { event, until: time + Math.max(window.audibleSeconds,event.seconds) });
     return true;
   }
 
@@ -215,7 +214,7 @@ export class SoundEngine {
     this.active.clear();
     for (const voice of this.voices.values()) {
       voice.preview.player.stop();
-      voice.score.player.stop(); voice.score.grains.stop(); voice.score.theme.triggerRelease();
+      voice.score.player.stop(); voice.score.grains.stop(); voice.score.theme.releaseAll();
     }
   }
 
@@ -223,7 +222,7 @@ export class SoundEngine {
     const voice=this.voices.get(id); if(!voice)return;
     voice.enabled=Boolean(value);
     voice.score.gate.gain.rampTo(value?1:0,.04);
-    if(!value){const at=Tone.now()+.05;voice.score.player.stop(at);voice.score.grains.stop(at);voice.score.theme.triggerRelease(at);this.active.delete(id);}
+    if(!value){const at=Tone.now()+.05;voice.score.player.stop(at);voice.score.grains.stop(at);voice.score.theme.releaseAll(at);this.active.delete(id);}
   }
   setMaster(c) {
     if(!c) return;
@@ -232,6 +231,10 @@ export class SoundEngine {
     this.masterReverb.wet.rampTo(c.reverbOn===false?0:c.reverb,.12); this.master.volume.rampTo(c.volume,.12);
   }
   playing(id) { return this.voices.get(id)?.preview.player.state === "started"; }
+  traceLevel(id){
+    const voice=this.voices.get(id);
+    return voice?.enabled&&voice.score.meter&&!this.muted&&!this.samplesMuted&&this.scoreRunning?levelOf(voice.score.meter):-90;
+  }
 
   delete(id) {
     // Includes the case where a pending decode has not created a voice yet.
