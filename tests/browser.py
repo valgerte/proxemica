@@ -73,7 +73,7 @@ def run(url, sample_file):
             expect(page.locator("#enter")).to_have_count(0)
             expect(page.locator("#webglFallback")).to_be_hidden()
             expect(page.locator(".brand")).to_have_text("проксемика")
-            assert page.locator(".brand").evaluate("(e)=>getComputedStyle(e).fontFamily.includes('Golos Text') && getComputedStyle(e).fontWeight === '700' && getComputedStyle(e).borderRadius === '50%' && parseFloat(getComputedStyle(e).borderTopWidth)>=2")
+            assert page.locator(".brand").evaluate("(e)=>getComputedStyle(e).fontFamily.includes('Golos Text') && getComputedStyle(e).fontWeight === '900' && getComputedStyle(e).borderRadius === '50%' && parseFloat(getComputedStyle(e).borderTopWidth)>=2")
             expect(page.locator("#world")).to_have_attribute("data-intro","true")
             expect(page.locator("#world")).to_have_attribute("data-built","0")
             page.screenshot(path=str(screenshots/"01-start.png"))
