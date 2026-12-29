@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {World,PARTS,TRACE_BY_GEOMETRY} from '../src/scene.js';
-import {paintReveal,SCAN_ONLY} from '../src/lidar.js';
+import {paintReveal,updateScanActivity} from '../src/lidar.js';
 import {GRADIENT_GLSL} from '../src/palette.js';
 import {createIntroVortex} from '../src/intro-vortex.js';
 import {readFileSync} from 'node:fs';
-const w=Object.create(World.prototype);w.scene=new THREE.Scene();w.base=new THREE.MeshPhysicalMaterial();w.parts=[];w.build();
+const w=Object.create(World.prototype);w.scene=new THREE.Scene();w.base=new THREE.MeshBasicMaterial({side:THREE.DoubleSide,visible:false});w.parts=[];w.build();
 assert.equal(w.parts.length,9);assert.equal(PARTS.length,6);
 assert.equal(new Set(w.parts.map(p=>p.solid.uuid)).size,9);
 assert.deepEqual(w.revealOrder.map(batch=>[...new Set(batch.map(p=>p.trace))]),[[0],[1],[2],[3],[4],[5]]);
@@ -16,11 +16,12 @@ for(const [i,p] of w.parts.entries()){
   assert.ok(geo.attributes.position.count>0);
   assert.equal(geo.attributes.aStart.count,geo.attributes.position.count);
   assert.equal(geo.attributes.aVariation.count,geo.attributes.position.count);
+  assert.equal(geo.attributes.aNormal.count,geo.attributes.position.count);
   assert.ok(geo.attributes.position.count<=16000);
   assert.equal(p.solid.visible,false);
   const a=geo.attributes.position.array,b=geo.attributes.aStart.array;
   for(let n=0;n<a.length;n+=3)assert.ok(Math.hypot(a[n]-b[n],a[n+1]-b[n+1],a[n+2]-b[n+2])>=18-1e-4);
-  for(const m of p.meshes){assert.equal(m.userData.trace,p.trace);assert.ok(m.material.userData.reveal);}
+  for(const m of p.meshes){assert.equal(m.userData.trace,p.trace);assert.equal(m.material.visible,false);}
 }
 const ids=w.parts.map(p=>p.solid.uuid);
 w.setParts([0,2]);assert.ok(w.parts.every(part=>part.target===0));
@@ -30,11 +31,25 @@ w.setParts([0,1,2,3,4,5]);assert.ok(w.parts.every(p=>p.target===1));assert.equal
 w.setParts([3]);assert.equal(w.parts[3].target,1);assert.ok(w.parts.filter((_,i)=>i!==3).every(p=>p.target===0));assert.equal(w.platform.target,1);
 assert.deepEqual(w.parts.map(p=>p.solid.uuid),ids);
 const wall=w.parts[0];
-for(const [progress,dots,solid] of [[0,false,false],[.2,true,false],[SCAN_ONLY,true,true],[.7,true,true],[1,true,true]]){
+for(const [progress,dots,solid] of [[0,false,false],[.2,true,false],[.43,true,false],[.7,true,false],[1,true,false]]){
   wall.progress=progress;paintReveal(wall);assert.equal(wall.points.visible,dots);assert.equal(wall.solid.visible,solid);
   assert.equal(wall.points.material.uniforms.progress.value,progress);
-  for(const mesh of wall.meshes)assert.equal(mesh.material.userData.reveal.value,progress);
+  for(const mesh of wall.meshes)assert.equal(mesh.material.visible,false);
 }
+const wallU=wall.points.material.uniforms, otherU=w.parts[1].points.material.uniforms;
+updateScanActivity(wall,false,1,.1,true);
+assert.equal(wallU.activity.value,0);assert.equal(wallU.pulse.value,0);
+assert.equal(wall.progress,1);assert.equal(otherU.activity.value,1);
+updateScanActivity(wall,true,.8,.1,false);
+assert.ok(wallU.activity.value>0&&wallU.activity.value<1&&wallU.pulse.value>0);
+for(let f=0;f<80;f++)updateScanActivity(wall,true,.8,.05,false);
+assert.ok(wallU.activity.value>.999&&wallU.pulse.value>.79);
+updateScanActivity(wall,false,1,.1,false);
+assert.ok(wallU.activity.value<1&&wallU.pulse.value<.8);
+assert.equal(wall.progress,1);
+assert.ok(wall.points.material.vertexShader.includes('activity'));
+const ray=new THREE.Raycaster(new THREE.Vector3(-6.6,4.3,0),new THREE.Vector3(0,0,-1));
+assert.ok(ray.intersectObjects(wall.meshes).length>0,'Hidden meshes remain interactive');
 w.leave();assert.ok(w.revealOrder.flat().every(p=>p.target===0));
 const png=readFileSync(new URL('../src/textures/architecture-gradient.png',import.meta.url));
 assert.equal(png.readUInt32BE(16),760);assert.equal(png.readUInt32BE(20),434);
@@ -44,4 +59,4 @@ assert.equal(intro.geometry.attributes.position.count,2200);
 assert.equal(intro.geometry.attributes.aOrbit.count,2200);
 assert.ok(intro.material.vertexShader.includes('theta')&&intro.material.uniforms.opacity.value===1);
 intro.geometry.dispose();intro.material.dispose();
-console.log("PASS six ordered construction states, independent removal, flight origins, local growth, retained scan, source gradient, manual exit");
+console.log("PASS six ordered construction states, independent removal, flight origins, local growth, persistent scan, independent activation, hidden picking geometry, source gradient, manual exit");

@@ -349,11 +349,14 @@ window.addEventListener("keydown", (event) => {
   if (event.code !== "Escape") touch();
 });
 
+function isTraceSounding(sample) {
+  return Boolean(composition&&!engine?.muted&&!channelMutes.samples&&sample.enabled!==false&&lastFrame?.plan?.some(e=>e.id===sample.id&&lastFrame.step>=e.step&&(lastFrame.step-e.step)*60/liveSettings.bpm/2<e.seconds));
+}
 function renderSamples() {
   sampleRoot.render(createElement(SampleList,{
     samples,selectedId:selected?.id,hovered:hoveredTrace,recording:recordingState==="recording",
     isPlaying:id=>samples.find(s=>s.id===id)?.enabled!==false,
-    isSounding:sample=>Boolean(composition&&!engine?.muted&&sample.enabled!==false&&lastFrame?.plan?.some(e=>e.id===sample.id&&lastFrame.step>=e.step&&(lastFrame.step-e.step)*60/liveSettings.bpm/2<e.seconds)),
+    isSounding:isTraceSounding,
     onSelect:sample=>select(sample),onToggle:toggleTrace,
     onHover:part=>{hoveredTrace=part;world?.setHover(part);renderSamples();}
   }));
@@ -586,7 +589,7 @@ function renderBeat(frame){
 const sampleTimer=setInterval(renderSamples,600);
 const debugTimer=setInterval(()=>{
   lastFrame=composition?.snapshot().frame??null;renderBeat(lastFrame);renderPerformance();renderSamples();
-  world?.setSignal(composition?engine?.levels():null);
+  world?.setSignal(composition?engine?.levels():null,samples.filter(isTraceSounding).map(s=>s.part));
 },150);
 const expiryTimer=setInterval(()=>{if(samples.length) void checkSession();},15000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden) void checkSession();});
