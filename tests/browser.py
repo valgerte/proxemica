@@ -53,12 +53,17 @@ def run(url, sample_file):
             page.add_init_script("""(() => {
               const old = AudioNode.prototype.connect;
               window.__audio = [];
+              // Only change the session's wall clock, never the WebAudio clock.
+              const realNow=Date.now.bind(Date);
+              window.__sessionClockOffset=0;
+              Date.now=()=>realNow()+window.__sessionClockOffset;
               window.__micRequests = 0;
+              window.__micStreams = [];
               const realMic=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
               navigator.mediaDevices.getUserMedia=(options)=>{
                  window.__micRequests++;
                  if(window.__denyNextMic){window.__denyNextMic=false;return Promise.reject(new Error("denied"));}
-                 return realMic(options);
+                 return realMic(options).then(stream=>{window.__micStreams.push(stream);return stream;});
               };
               AudioNode.prototype.connect = function(target,...args) {
                 if (target instanceof AudioDestinationNode) {
@@ -133,6 +138,13 @@ def run(url, sample_file):
             expect(page.locator("#label")).to_have_count(0)
             page.locator("#save").click()
             expect(page.locator("#count")).to_have_text("1/6")
+            # This trace came through MediaRecorder, not file import. Verify it
+            # is stored and actually enters the already running composition.
+            expect(page.locator("#playAll")).to_have_attribute("aria-pressed","true")
+            page.wait_for_function("""async()=>{let db=await new Promise(ok=>{let r=indexedDB.open('proxemica');r.onsuccess=()=>ok(r.result)});let list=await new Promise(ok=>{let r=db.transaction('samples').objectStore('samples').getAll();r.onsuccess=()=>ok(r.result)});db.close();if(list.length!==1 || !list[0].blob.size || !(list[0].duration>0) || list[0].enabled===false)return false;const buffer=await new OfflineAudioContext(1,1,48000).decodeAudioData(await list[0].blob.arrayBuffer());return buffer.getChannelData(0).some(v=>Math.abs(v)>.001)}""")
+            page.wait_for_function("""()=>window.__micStreams.length===1 && window.__micStreams[0].getTracks().every(t=>t.readyState==='ended')""")
+            page.wait_for_function("""()=>Number(document.querySelector('.trace[data-trace="0"]').dataset.level)>-55""",timeout=30000)
+            print("PASS captured microphone stream released; recorded audio stored and audibly routed into running score",flush=True)
             for n in range(2,7):
                 page.locator("#file").set_input_files(sample_file)
                 expect(page.locator("#captureDialog")).to_be_visible()
@@ -325,6 +337,55 @@ def run(url, sample_file):
             page.locator('.trace[data-trace="0"] .trace-label').click()
             page.wait_for_function("() => Number(document.querySelector('#world').dataset.traceActivity.split(',')[0]) > .98")
             expect(page.locator("#world")).to_have_attribute("data-built","1")
+            # Expire the current live session without touching the transport
+            # clock. Visibility and the real 15s timer must both defer cleanup.
+            page.locator("#tempo").fill("92")
+            expect(page.locator("#playAll")).to_have_attribute("aria-pressed","true")
+            old_timestamp=page.evaluate("localStorage.getItem('proxemica.session.v2')")
+            page.evaluate("window.__sessionClockOffset=3600001; document.dispatchEvent(new Event('visibilitychange'))")
+            page.wait_for_timeout(16000)
+            expect(page.locator("#count")).to_have_text("1/6")
+            expect(page.locator("#world")).to_have_attribute("data-built","1")
+            expect(page.locator("#playAll")).to_have_attribute("aria-pressed","true")
+            position=page.locator("#position").inner_text()
+            page.wait_for_function("(old)=>document.querySelector('#position').textContent!==old",arg=position,timeout=5000)
+            page.locator("#autoScore").click()
+            assert page.evaluate("localStorage.getItem('proxemica.session.v2')")==old_timestamp,"An expired session may not be renewed by a late interaction"
+            page.wait_for_function("""async()=>{let db=await new Promise(ok=>{let r=indexedDB.open('proxemica');r.onsuccess=()=>ok(r.result)});let n=await new Promise(ok=>{let r=db.transaction('samples').objectStore('samples').count();r.onsuccess=()=>ok(r.result)});db.close();return n===1}""")
+            page.locator("#playAll").click()
+            expect(page.locator("#playAll")).to_have_attribute("aria-pressed","false")
+            expect(page.locator("#count")).to_have_text("0/6")
+            expect(page.locator("#world")).to_have_attribute("data-built","0",timeout=60000)
+            page.wait_for_function("""async()=>{let db=await new Promise(ok=>{let r=indexedDB.open('proxemica');r.onsuccess=()=>ok(r.result)});let n=await new Promise(ok=>{let r=db.transaction('samples').objectStore('samples').count();r.onsuccess=()=>ok(r.result)});db.close();return n===0 && localStorage.getItem('proxemica.live.v1')===null}""")
+            assert int(page.evaluate("localStorage.getItem('proxemica.session.v2')"))>int(old_timestamp)
+            print("PASS live TTL: timer and visibility do not interrupt score; stop clears database, settings and scene",flush=True)
+            # A fresh recording must be possible immediately after expiry.
+            page.locator("#playAll").click()
+            expect(page.locator("#playAll")).to_have_attribute("aria-pressed","true")
+            page.locator("#file").set_input_files(sample_file)
+            expect(page.locator("#captureDialog")).to_be_visible()
+            page.locator("#save").click()
+            expect(page.locator("#count")).to_have_text("1/6")
+            # 'Finish' is a second stop route, and must also clear expired data.
+            expect(page.locator("#save")).to_be_enabled()
+            page.evaluate("window.__sessionClockOffset+=3600001")
+            page.locator("#finish").click()
+            expect(page.locator("#dock")).to_be_hidden()
+            expect(page.locator("#app")).not_to_have_class("entered")
+            expect(page.locator("#count")).to_have_text("0/6")
+            print("PASS new session after expiry, explicit finish clears expired traces",flush=True)
+            # Settings-only sessions expire too, even with no saved sounds.
+            page.locator(".brand").click()
+            expect(page.locator("#dock")).to_be_visible()
+            if page.locator("#playAll").get_attribute("aria-pressed") == "true":
+                page.locator("#playAll").click()
+            expect(page.locator("#playAll")).to_have_attribute("aria-pressed","false")
+            page.locator("#tempo").fill("88")
+            assert page.evaluate("localStorage.getItem('proxemica.live.v1')!==null")
+            page.evaluate("window.__sessionClockOffset+=3600001; document.dispatchEvent(new Event('visibilitychange'))")
+            page.wait_for_function("()=>localStorage.getItem('proxemica.live.v1')===null")
+            expect(page.locator("#count")).to_have_text("0/6")
+            print("PASS expired settings-only session is cleared without a recording",flush=True)
             assert not errors,errors
             assert not shader_errors,shader_errors
             print("PASS reload, expiration, no stale records, no runtime errors",flush=True)
