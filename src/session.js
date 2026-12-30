@@ -4,11 +4,17 @@ export const SESSION_KEY = "proxemica.session.v2";
 export function validSession(timestamp, now = Date.now()) {
   return Number.isFinite(timestamp) && timestamp > 0 && timestamp <= now && now - timestamp < SESSION_TTL;
 }
+// Expiration is sticky, but the live performance and in-flight writes own their
+// data until they are finished. Every automatic expiry path uses this policy.
+export function expiryAction(expired, {playing = false, busy = false} = {}) {
+  if (!expired) return "keep";
+  return playing || busy ? "defer" : "clear";
+}
 export function createSession(storage, now = Date.now) {
   let last = Number(storage.getItem(SESSION_KEY));
   let expired = !validSession(last, now());
   return {
-    get expired() { return expired || !validSession(last, now()); },
+    get expired() { expired ||= !validSession(last, now()); return expired; },
     get last() { return last; },
     touch() {
       if (this.expired) return false;
