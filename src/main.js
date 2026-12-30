@@ -15,7 +15,7 @@ import { createComposition } from "./composition.js";
 import { createCapture } from "./capture.js";
 import { randomizeTrace, assignPart, restoreSamples, normalizeSequence, defaults } from "./sample-data.js";
 import * as db from "./store.js";
-import { MAX_TRACES, createSession } from "./session.js";
+import { MAX_TRACES, createSession, expiryAction } from "./session.js";
 
 const $ = (id) => document.getElementById(id);
 let samples = [];
@@ -101,7 +101,7 @@ function syncTransport() {
   renderTraceControls(); renderSequence();
 }
 async function clearSession(manual=false) {
-  if (expiring) return;
+  if (expiring) return false;
   expiring = true;
   try {
     capture.cancel(); clearPreview(); stopScore(false);
@@ -116,17 +116,23 @@ async function clearSession(manual=false) {
     syncScene(); syncTransport(); render();
     session.restart();
     notify(manual?"следы очищены":"сессия истекла. следы очищены");
-  } catch (error) { notify("Не удалось очистить локальное хранилище."); console.error(error); }
+    return true;
+  } catch (error) { notify("Не удалось очистить локальное хранилище."); console.error(error); return false; }
   finally { expiring = false; render(); }
 }
-async function checkSession({ force = false } = {}) {
-  if (!session.expired) return true;
-  if (!force && (starting || saving || capture.state !== "idle" || pending)) return false;
-  await clearSession(); return false;
+async function checkSession() {
+  if (expiring) return false;
+  const action = expiryAction(session.expired, {
+    playing: Boolean(composition),
+    busy: starting || saving || importing || leaving || capture.state !== "idle" || Boolean(pending) || deleting.size > 0,
+  });
+  if (action === "keep") return true;
+  if (action === "defer") return false;
+  return clearSession();
 }
 function touch() {
-  if (!session.expired) session.touch();
-  else if (!samples.length && !expiring) session.restart();
+  // A stale session cannot be renewed by a late click or a background process.
+  if (!expiring) session.touch();
 }
 function toggleTrace(sample) {
   touch(); sample.enabled = sample.enabled === false;
@@ -137,7 +143,9 @@ function toggleTrace(sample) {
   notify(sample.label+(sample.enabled?(composition?": включится на ближайшем шаге":": включён") : ": выключен"));
 }
 async function play() {
-  if (composition || starting) return;
+  if (composition || starting || expiring || leaving) return;
+  if (session.expired && !(await checkSession())) return;
+  if (composition || starting || expiring || leaving || !entered) return;
   const request = ++playbackRequest;
   starting = true;
   syncTransport();
@@ -189,7 +197,7 @@ function stopScore(check = true) {
   lastFrame=null;world?.setSignal(null);renderBeat(null);
   syncTransport();
   renderSequence();
-  if (check && samples.length) void checkSession();
+  if (check) void checkSession();
 }
 
 function enterInstrument(gesture=false) {
@@ -199,7 +207,6 @@ function enterInstrument(gesture=false) {
     notify("аудиодвижок недоступен"); console.error(error);
   }
   entered = true;
-  if(session.expired&&!samples.length)session.restart();
   if(gesture)touch();
   $("app").classList.add("entered");
   document.querySelector(".brand").setAttribute("aria-label","проксемика: завершить исполнение");
@@ -273,6 +280,7 @@ $("finish").onclick = async () => {
   await new Promise(resolve=>setTimeout(resolve,matchMedia("(prefers-reduced-motion: reduce)").matches?30:2200));
   entered=false;leaving=false;exterior=false;world?.wide(false);
   $("app").classList.remove("entered");document.querySelector(".brand").setAttribute("aria-label","проксемика: начать исполнение");
+  void checkSession();
 };
 function setChannelMute(id, value) {
   if (!TRACK_IDS.includes(id)) return;
@@ -452,7 +460,10 @@ const capture = createCapture({
 });
 $("record").onclick = async () => {
   if (importing || pending || expiring || samples.length >= MAX_TRACES) return;
-  if (capture.state === "idle" && session.expired) { if (composition) { notify("Сессия истекла. Останови исполнение для новой записи."); return; } await checkSession({force:true}); session.restart(); }
+  if (capture.state === "idle" && session.expired) {
+    if (composition) return notify("сессия истекла. останови исполнение для новой записи");
+    if (!(await checkSession()) || !entered || leaving) return;
+  }
   if (capture.state === "recording") capture.stop();
   else if (capture.state === "idle") { engine.cancelPreview(); capture.start(); }
 };
@@ -463,7 +474,10 @@ $("file").onchange = async () => {
   const file = $("file").files[0];
   $("file").value = "";
   if (!file || importing || expiring || samples.length >= MAX_TRACES || capture.state !== "idle" || pending) return;
-  if (session.expired) { if (composition) return notify("Останови исполнение для новой записи."); await checkSession({force:true}); session.restart(); }
+  if (session.expired) {
+    if (composition) return notify("сессия истекла. останови исполнение для новой записи");
+    if (!(await checkSession()) || !entered || leaving) return;
+  }
   importing = true;
   captureUI(capture.state);
   try {
@@ -488,14 +502,22 @@ function clearPreview() {
   pending = null;
   $("captureDialog").close();
 }
-$("discard").onclick = () => { if (!saving) clearPreview(); };
+function discardPreview() {
+  if (!saving) { clearPreview(); void checkSession(); }
+}
+$("discard").onclick = discardPreview;
 $("captureDialog").addEventListener("cancel", (event) => {
   event.preventDefault();
-  if (!saving) clearPreview();
+  discardPreview();
 });
 $("save").onclick = async () => {
   if (!pending || saving || expiring || samples.length >= MAX_TRACES) return;
-  if (session.expired && samples.length) { notify("Сессия истекла. Заверши исполнение."); return; }
+  if (session.expired) {
+    clearPreview();
+    if (composition) notify("сессия истекла. останови исполнение для новой записи");
+    else void checkSession();
+    return;
+  }
   saving = true;
   $("save").disabled = $("discard").disabled = true;
   try {
@@ -529,7 +551,7 @@ $("save").onclick = async () => {
 };
 
 try {
-  if (session.expired) { await db.clear(); session.clear(); liveSettings = defaultLiveSettings(); }
+  if (session.expired) { await db.clear(); session.clear(); liveSettings = defaultLiveSettings(); session.restart(); }
   const records = await db.all();
   samples = restoreSamples(records);
   if (samples.length < records.length) { await db.clear(); for (const sample of samples) await db.put(sample); }
@@ -551,8 +573,8 @@ const debugTimer=setInterval(()=>{
   lastFrame=composition?.snapshot().frame??null;renderBeat(lastFrame);renderVoiceControls();renderSequence();renderSamples();
   world?.setSignal(composition?engine?.levels():null,samples.filter(isTraceSounding).map(s=>s.part));
 },150);
-const expiryTimer=setInterval(()=>{if(samples.length) void checkSession();},15000);
-document.addEventListener("visibilitychange",()=>{if(document.hidden) void checkSession(); else if(samples.length && session.expired && !saving && !pending && capture.state==="idle") void checkSession({force:true});});
+const expiryTimer=setInterval(()=>{void checkSession();},15000);
+document.addEventListener("visibilitychange",()=>{void checkSession();});
 document.addEventListener("click",event=>{if(entered && event.isTrusted && event.target.closest("button") && !event.target.closest("#view")) touch();});
 document.addEventListener("change",event=>{if(entered && event.isTrusted) touch();});
 window.addEventListener("pagehide", (event) => {
